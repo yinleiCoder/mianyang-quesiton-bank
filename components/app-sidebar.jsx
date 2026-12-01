@@ -48,11 +48,13 @@ import {
   InboxIcon,
   LayoutDashboardIcon,
   LibraryBigIcon,
+  LineChartIcon,
   ListChecksIcon,
   LogOutIcon,
   MapPinIcon,
   MegaphoneIcon,
   MessageSquareIcon,
+  PenToolIcon,
   ScrollTextIcon,
   Settings2Icon,
   SparklesIcon,
@@ -70,6 +72,7 @@ function useNavItems(
   isSchoolAdmin,
   isApprover,
   isTeacher,
+  isStudent,
   openFeedback = 0,
   openReviews = 0,
   openReports = 0,
@@ -85,6 +88,14 @@ function useNavItems(
   //   软件架构讲解 —— 只读展示页，不做角色分叉
   const main = [
     { title: "工作台", url: "/dashboard", icon: LayoutDashboardIcon },
+    // 学情洞察：学生看自己的（/insights），教师类看班级与学生（/insights/students）。
+    // **两者按身份互斥**——NavRow 是前缀匹配，/insights 会命中 /insights/students，
+    // 同屏出现两个入口时就会一起高亮（见计划阶段 6 的说明）。
+    ...(isStudent
+      ? [{ title: "我的学情洞察", url: "/insights", icon: LineChartIcon }]
+      : isTeacher || isSchoolAdmin || isAdmin
+        ? [{ title: "学生学情洞察", url: "/insights/students", icon: UsersRoundIcon }]
+        : []),
     // 题目反馈（学生纠错）的处理入口。
     // **不能塞进 isTeacher 判断** —— 学校管理员未必是教师身份，
     // 但作者离职后正是他们兜底处理，漏掉就等于那条链路没人管。
@@ -106,6 +117,15 @@ function useNavItems(
     // 复习资料：全市共享，所有登录用户都能看；上传/删除按钮由页面按角色与归属画。
     // 形状与题库一致 —— 内容型入口，不做角色分叉。
     { title: "复习资料", url: "/materials", icon: FolderDownIcon },
+    // 站外入口：白板（Excalidraw）。external 让 NavRow 用新标签页打开，
+    // 且不参与"当前在哪一页"的高亮（它不是本站路由）。不按角色分叉。
+    {
+      title: "白板",
+      url: "https://excalidraw.com/",
+      icon: PenToolIcon,
+      external: true,
+      tooltip: "白板（Excalidraw，新标签页打开）",
+    },
     // 学生名册：2026-11-05 起管理台角色（管理员/学校管理员）的那一份挪进了「管理台」分组；
     // 普通教师没有管理台，这里保留「我的学生」，否则他就失去了看本专业学生的入口。
     ...(isTeacher && !isAdmin && !isSchoolAdmin
@@ -285,6 +305,7 @@ export function AppSidebar({
   isSchoolAdmin,
   isApprover = false,
   isTeacher = true,
+  isStudent = false,
   identity = "teacher",
   openFeedback = 0,
   openReviews = 0,
@@ -306,6 +327,7 @@ export function AppSidebar({
     isSchoolAdmin,
     isApprover,
     isTeacher,
+    isStudent,
     openFeedback,
     openReviews,
     openReports,

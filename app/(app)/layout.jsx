@@ -146,6 +146,7 @@ async function AppSidebarData() {
       isSchoolAdmin={ctx.isSchoolAdmin}
       isApprover={ctx.isApprover}
       isTeacher={ctx.isTeacher}
+      isStudent={ctx.isStudent}
       identity={ctx.identity}
       openFeedback={openFeedback}
       openReviews={openReviews}

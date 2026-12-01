@@ -493,3 +493,45 @@ AI 智能解析的任务**绑定创建它的老师**，不同老师完全隔离�
   空数组也会给 toast，不再静默 return（与 review-inbox 的批量同口径）。
   ② 页面**切回可见时自动重查一次**（8 秒节流）：这个工作台常开在另一个标签页里，
   刚导入的草稿不出现时，按钮仍是「一键提交审核（0）」的禁用态——点它自然没反应。
+
+## 题库页码输入框 + 刷题/考试草稿画板（2026-11-30）
+
+- **网页端四个分页列表共用 `components/page-jump.jsx`**：props 是 `page` / `totalPages` / `baseHref`
+  ——`baseHref` 是当前筛选、**不含 page** 的规范地址，由各页现成的 `*QueryString` 助手生成。
+  目标 URL 由客户端克隆它的查询串再按需补 `page`（page=1 不落参），筛选口径不在客户端复制第二份。
+  ⚠ **别改成 `useSearchParams`**：Next 16 下静态预渲染会触发 Suspense 构建错误。
+- **Flutter 题库分页条**（`bank_pager.dart`）中间是页码输入框：回车/键盘 Done 跳转，
+  越界钳到 [1, 页数]，空输入恢复当前页。文字按钮 + 输入组在设计比例下放不进 390 宽的内容区，
+  `LayoutBuilder` 在窄屏把上一页/下一页降级为图标按钮（tooltip 保留），桌面宽度仍用文字按钮。
+- **草稿画板是共享组件**（`lib/widgets/scratch_*.dart`）：练习/考试顶栏最右的笔按钮打开
+  `Dialog.fullscreen` 半透明纸面（题目能透出来），顶栏 X / 撤销 / 清空 / 重做。
+  **笔迹表由 `ScratchPadButton` 的 State 持有**（题号 → 笔画，会话级、不落盘），刻意不放进 stage——
+  `practice_stage.dart` 已经贴到 200 行红线。
+  笔按钮必须带**稳定 key**：考试顶栏的答题卡按钮是条件渲染的，否则宽窄屏切换会重建按钮、丢笔迹表。
+  画画走 `Listener` + `CustomPaint`，移动中只推 `ValueNotifier` 重绘、不 setState；
+  手势区与左右滑题的 PageView 天然隔离（弹层是另一个路由）。
+- **顶栏在 <360 宽时藏掉「已做/总数」**：进度条与答题卡仍表达完成度；不藏的话
+  倒计时 + 退出/答题卡/草稿纸三个图标在 320 宽会溢出（`exam_stage_test` 钉着这一条）。
+
+## 学习画像：首页重排 + 详情页（含同班对比，2026-11-30）
+
+- **首页顺序**：「我的学习画像」放在「平台规模」**上方**（`home_page.dart` 的 `_DashboardBody`）。
+- **详情页**：`我的 → 学习与成长 → 学习画像`（路由 `/me/learning-profile`）。三种形态：
+  我的 / 班级（选同学）/ 我 vs 同学（**一张雷达叠两条线** + 逐轴差值）；底部「六项指标怎么算」
+  默认折叠。取数在 `pages/analytics/state/learning_profile_controller.dart`，已看过的同学进 Map 缓存。
+- **同学对比的口子是新 RPC `classmate_learning_profile`（0154），不是放宽 `can_view_student()`。**
+  那个函数同时是 `my_student_detail` / `class_exam_results` / `paper_leaderboard` 的纸级开关，
+  给「同班」放行等于把整份学情明细暴露给同学。0154 把 0133 的函数体抽成
+  `_student_learning_profile_json`（内部、不做权限判断），两个对外 RPC 只差一层守卫；
+  `student_learning_profile` 的返回体逐字节不变。
+- **同学名册直接查 `profiles`**（RLS 是 `select_any_auth`），不需要新接口；排除自己在客户端做。
+- **勤奋度的活跃日 = 练习日 ∪ 签到日（0154，2026-11-30 用户口径）**。签到只在
+  「刚交卷」的结算弹窗里出现（0150），签到日本来就意味着当天做过题；只数自动判分作答
+  会漏掉纯人工判分的日子与跨零点的交卷。**班均 `class_learning_profile` 必须同口径**，
+  否则个人与班均对不上。`raw.active_days_28` 现在表示并集。
+  ⚠ `record_daily_checkin` 服务端**不校验**当天有没有作答——只有客户端保证。要收紧的话
+  是另一个迁移（注意跨零点交卷的误伤）。
+- **单人画像按需取、不预取全班**：掌握力要跑 BKT，单人 0.5~1 秒，一个班 40 人会把页面拖死。
+- **文案三处修正**（数字本身验过是对的）：① 「数据窗口 90 天」→ 掌握力 365 天、其余 90 天
+  （勤奋/进步 28 天）；② 删掉「只对自己可见」（同班已互相可见）；③ 空态的
+  「每题至少 5 份已判分作答」写错了，真实门槛各轴独立，见 `widgets/learning_profile_methodology.dart`。

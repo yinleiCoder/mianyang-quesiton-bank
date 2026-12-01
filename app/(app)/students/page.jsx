@@ -19,6 +19,7 @@ import { AccessDenied } from "@/components/access-denied"
 import { PageHeader } from "@/components/page-header"
 import { EmptyState } from "@/components/empty-state"
 import { StudentsManager } from "@/components/students/students-manager"
+import { PageJump } from "@/components/page-jump"
 import { ChevronLeftIcon, ChevronRightIcon, GraduationCapIcon } from "lucide-react"
 
 export const metadata = { title: "学生" }
@@ -106,13 +107,11 @@ export default async function StudentsPage({ searchParams }) {
       />
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
           <PagerLink href={page > 1 ? hrefFor(page - 1) : null}>
             <ChevronLeftIcon className="size-4" /> 上一页
           </PagerLink>
-          <span className="px-2 text-sm text-muted-foreground">
-            第 {page} / {totalPages} 页
-          </span>
+          <PageJump page={page} totalPages={totalPages} baseHref={hrefFor(1)} />
           <PagerLink href={page < totalPages ? hrefFor(page + 1) : null}>
             下一页 <ChevronRightIcon className="size-4" />
           </PagerLink>

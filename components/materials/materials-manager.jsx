@@ -19,7 +19,6 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Badge } from "@/components/ui/badge"
 import {
   Select,
   SelectContent,
@@ -41,6 +40,7 @@ import { EmptyState } from "@/components/empty-state"
 import { TreePicker } from "@/components/admin/tree-picker"
 import { MaterialCard } from "@/components/materials/material-card"
 import { MaterialUploadDialog } from "@/components/materials/material-upload-dialog"
+import { PageJump } from "@/components/page-jump"
 import { Loader2Icon, UploadIcon } from "lucide-react"
 
 export function MaterialsManager({ rows, total, page, pageSize, nodes, caller }) {
@@ -58,6 +58,9 @@ export function MaterialsManager({ rows, total, page, pageSize, nodes, caller })
   const [kw, setKw] = useState(filters.kw)
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  // 页码跳转的基准地址：当前筛选、不带 page（materialQueryString 只在 page>1 时才写 page）。
+  const baseQs = materialQueryString(filters)
+  const baseHref = baseQs ? `${pathname}?${baseQs}` : pathname
 
   function apply(next, nextPage = 1) {
     const qs = materialQueryString({ ...filters, ...next }, nextPage)
@@ -231,7 +234,7 @@ export function MaterialsManager({ rows, total, page, pageSize, nodes, caller })
       )}
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-3">
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <Button
             variant="outline"
             disabled={page <= 1}
@@ -239,9 +242,7 @@ export function MaterialsManager({ rows, total, page, pageSize, nodes, caller })
           >
             上一页
           </Button>
-          <Badge variant="secondary">
-            第 {page} / {totalPages} 页
-          </Badge>
+          <PageJump page={page} totalPages={totalPages} baseHref={baseHref} />
           <Button
             variant="outline"
             disabled={page >= totalPages}

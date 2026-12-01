@@ -73,7 +73,8 @@ export function LearningProfileCard({ profile }) {
           <div className="rounded-lg border bg-muted/20 p-4 text-sm">
             <p className="font-medium">画像还在成长中</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              再完成一些练习（每题至少 5 份已判分作答、连续 5 天活跃），就能画出完整六轴。
+              再完成一些练习，让至少 5 个维度达到样本门槛（准确率需 90 天内 20 次作答、
+              知识面需 3 个知识点、稳定性需 5 个活跃日等），就能画出完整六轴。
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {axes.map((axis) => (
@@ -86,7 +87,7 @@ export function LearningProfileCard({ profile }) {
         )}
 
         <div className="grid grid-cols-3 gap-2">
-          <Stat label="练习天数（28 天）" value={display(effort?.raw?.active_days_28, " 天")} />
+          <Stat label="活跃天数（28 天）" value={display(effort?.raw?.active_days_28, " 天")} />
           <Stat label="准确率" value={display(accuracy?.score, "%")} />
           <Stat label="掌握力" value={display(mastery?.score, " 分")} />
         </div>

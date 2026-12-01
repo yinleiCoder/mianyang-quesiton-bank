@@ -26,6 +26,7 @@
     "test:grading": "node --import ./scripts/alias-loader.mjs scripts/test-grading-prompt.mjs",
     "test:load": "node --env-file=.env.local scripts/loadtest-read.mjs",
     "test:showcase": "node --import ./scripts/alias-loader.mjs scripts/test-showcase-scheduler.mjs",
+    "test:insights": "node --import ./scripts/alias-loader.mjs scripts/test-insights-filters.mjs",
     "backtest:practice": "node --import ./scripts/alias-loader.mjs scripts/backtest-practice-scheduler.mjs"
   },
   "dependencies": {

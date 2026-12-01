@@ -11,6 +11,7 @@ import { loadSubjectNodes } from "@/lib/reference-data"
 import { indexNodes, isPaperNode } from "@/lib/subject-nodes"
 import { PaperCard } from "@/components/papers/paper-card"
 import { PaperDeleteButton } from "@/components/papers/paper-delete-button"
+import { PageJump } from "@/components/page-jump"
 import { PageHeader } from "@/components/page-header"
 import { EmptyState } from "@/components/empty-state"
 import { Badge } from "@/components/ui/badge"
@@ -210,13 +211,11 @@ export default async function PapersPage({ searchParams }) {
       )}
 
       {tab === "all" && pages > 1 && (
-        <div className="flex items-center justify-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
           <Button variant="outline" size="sm" disabled={page <= 1} nativeButton={false} render={<Link href={qs({ page: String(page - 1) })} />}>
             上一页
           </Button>
-          <span className="tabular-nums text-muted-foreground">
-            {page} / {pages}
-          </span>
+          <PageJump page={page} totalPages={pages} baseHref={qs({ page: "" })} />
           <Button variant="outline" size="sm" disabled={page >= pages} nativeButton={false} render={<Link href={qs({ page: String(page + 1) })} />}>
             下一页
           </Button>

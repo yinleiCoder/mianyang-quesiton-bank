@@ -20,6 +20,7 @@ import { fmtDate } from "@/lib/format"
 import { loadPeople } from "@/lib/people"
 import { PersonChip } from "@/components/bank/person-chip"
 import { BankFilters } from "@/components/bank/bank-filters"
+import { PageJump } from "@/components/page-jump"
 import { PageHeader } from "@/components/page-header"
 import { EmptyState } from "@/components/empty-state"
 import { Badge } from "@/components/ui/badge"
@@ -294,7 +295,7 @@ export default async function BankPage({ searchParams }) {
       )}
 
       {rows.length > 0 && totalPages > 1 && (
-        <div className="flex items-center justify-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
           {page > 1 ? (
             <Link
               href={pageHref(page - 1)}
@@ -307,9 +308,7 @@ export default async function BankPage({ searchParams }) {
               <ChevronLeftIcon className="size-4" /> 上一页
             </span>
           )}
-          <span className="px-2 text-sm text-muted-foreground">
-            第 {page} / {totalPages} 页
-          </span>
+          <PageJump page={page} totalPages={totalPages} baseHref={pageHref(1)} />
           {page < totalPages ? (
             <Link
               href={pageHref(page + 1)}
