@@ -415,8 +415,11 @@ export function ExamGradingBoard({
     toast.success(
       `已认领 ${claimed} 场${conflicts.length > 0 ? `，${conflicts.length} 场已被别人认领` : ""}`
     )
-    await reloadQueue()
-    if (current?.attempt?.id) await openAttempt(current.attempt.id)
+    // 两个读取互不依赖：并行发，省一个往返
+    await Promise.all([
+      reloadQueue(),
+      current?.attempt?.id ? openAttempt(current.attempt.id) : Promise.resolve(),
+    ])
   }
 
   async function claimAll() {
@@ -430,8 +433,11 @@ export function ExamGradingBoard({
     }
     setSelected(new Set())
     toast.success(`已认领 ${Number(data?.claimed ?? 0)} 场`)
-    await reloadQueue()
-    if (current?.attempt?.id) await openAttempt(current.attempt.id)
+    // 两个读取互不依赖：并行发，省一个往返
+    await Promise.all([
+      reloadQueue(),
+      current?.attempt?.id ? openAttempt(current.attempt.id) : Promise.resolve(),
+    ])
   }
 
   async function claim(attemptId) {
@@ -443,8 +449,7 @@ export function ExamGradingBoard({
       return
     }
     toast.success("已认领，这份卷由你批完")
-    await reloadQueue()
-    await openAttempt(attemptId)
+    await Promise.all([reloadQueue(), openAttempt(attemptId)])
   }
 
   async function release(attemptId) {
@@ -456,8 +461,10 @@ export function ExamGradingBoard({
       return
     }
     toast.success("已释放回公共池")
-    await reloadQueue()
-    if (current?.attempt?.id === attemptId) await openAttempt(attemptId)
+    await Promise.all([
+      reloadQueue(),
+      current?.attempt?.id === attemptId ? openAttempt(attemptId) : Promise.resolve(),
+    ])
   }
 
   async function openAssign() {
@@ -485,8 +492,7 @@ export function ExamGradingBoard({
     }
     toast.success("已改派")
     setAssignOpen(false)
-    await reloadQueue()
-    await openAttempt(current.attempt.id)
+    await Promise.all([reloadQueue(), openAttempt(current.attempt.id)])
   }
 
   async function finish() {
@@ -496,8 +502,7 @@ export function ExamGradingBoard({
       return
     }
     toast.success(`成绩已出：${data.total_score} / ${data.full_score} 分`)
-    await openAttempt(current.attempt.id)
-    await reloadQueue()
+    await Promise.all([openAttempt(current.attempt.id), reloadQueue()])
   }
 
   const currentClaim = claimStateOf(current?.attempt, currentUserId)

@@ -11,11 +11,14 @@ import { Button } from "@/components/ui/button"
 //   · 成绩变化来自两个地方——学生交卷（exam_attempts）与教师判分（exam_answers），
 //     要实时就得同时订阅两张表；而 Realtime 的 RLS/复制槽在这个项目里没启用过，
 //     为一条榜单开一套新链路，代价远大于收益。
-//   · 榜单是几十行文字，服务端 RPC 一次几毫秒；15 秒一次的轮询足够"成绩出来就能看见"。
+//   · 榜单是几十行文字，服务端 RPC 一次几毫秒；30 秒一次的轮询足够"成绩出来就能看见"。
 //   · router.refresh() 会保留客户端状态（展开的题目、滚动位置），不会把正在看的人打断。
 //
+// 2026-12-01 由 15s 调到 30s：每次刷新会重跑整页（班级名册 + 统计 + 侧栏角标），
+// 教室里看榜不需要 15 秒级的实时性，减半的请求量比"快 15 秒"更值。
+//
 // 页面隐藏时不刷新（老师切去批卷、回来时再刷），避免后台标签页白烧请求。
-export function AutoRefresh({ intervalMs = 15000 }) {
+export function AutoRefresh({ intervalMs = 30000 }) {
   const router = useRouter()
   const [enabled, setEnabled] = useState(true)
   const [lastAt, setLastAt] = useState(null)

@@ -10,10 +10,16 @@
 // ⚠ 必须是 .jsx，不能写成 .tsx：本仓库是纯 JS 工程（jsconfig.json + components.json 的
 // "tsx": false），一旦出现 .tsx，Next 会自动生成一个**不带 paths 映射**的 tsconfig.json，
 // 而 tsconfig 的优先级高于 jsconfig —— 结果全站 `@/…` 别名解析全部失败（158 个报错）。
+import { LottieIllustration } from "@/components/lottie-illustration"
+
 export default function AppLoading() {
   return (
     <div className="space-y-4" aria-busy="true" aria-live="polite">
       <span className="sr-only">页面加载中</span>
+      {/* 2026-12-01：骨架保留（避免 CLS），上方加一只等待动画让加载不显得死板 */}
+      <div className="flex justify-center py-1">
+        <LottieIllustration src="/lottie/waiting.json" className="h-16 w-36" />
+      </div>
       {/* 标题 + 说明：与 PageHeader 的占位对齐，避免内容到位时跳动 */}
       <div className="space-y-2">
         <div className="h-7 w-40 animate-pulse rounded-md bg-muted" />

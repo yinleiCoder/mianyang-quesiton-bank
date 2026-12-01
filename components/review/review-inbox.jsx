@@ -14,6 +14,7 @@ import { bulkResultMessage, progressReporter, runEachRpc } from "@/lib/bulk-rpc"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { EmptyState } from "@/components/empty-state"
+import { PandaIllustration } from "@/components/panda-illustration"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Reveal } from "@/components/ui/reveal"
 import { ArrowRightIcon, CheckCircle2Icon, CircleSlash2Icon, InboxIcon, RotateCcwIcon } from "lucide-react"
@@ -102,14 +103,24 @@ export function ReviewInbox({
       key: "mine",
       label: "我的待办",
       rows: mineRows,
-      empty: { icon: InboxIcon, title: "没有待办任务", description: "审批任务到达后出现在这里（组长环节/专家环节统一收口）。" },
+      empty: {
+        icon: InboxIcon,
+        illustration: <PandaIllustration name="delighted" className="size-28" />,
+        title: "没有待办任务",
+        description: "审批任务到达后出现在这里（组长环节/专家环节统一收口）。",
+      },
     },
     {
       key: "done",
       label: "已处理",
       rows: decidedRows,
       rowProps: { decided: true },
-      empty: { icon: CheckCircle2Icon, title: "暂无已处理记录", description: "你作出的通过/退回决策会显示在这里，可随时回看。" },
+      empty: {
+        icon: CheckCircle2Icon,
+        illustration: <PandaIllustration name="content" className="size-28" />,
+        title: "暂无已处理记录",
+        description: "你作出的通过/退回决策会显示在这里，可随时回看。",
+      },
     },
     ...(canManage
       ? [
@@ -118,7 +129,12 @@ export function ReviewInbox({
             label: "管理",
             rows: manageRows,
             rowProps: { manage: true },
-            empty: { icon: CircleSlash2Icon, title: "无在途任务", description: "本范围内暂无等待中的审批任务。" },
+            empty: {
+              icon: CircleSlash2Icon,
+              illustration: <PandaIllustration name="thoughtful" className="size-28" />,
+              title: "无在途任务",
+              description: "本范围内暂无等待中的审批任务。",
+            },
           },
         ]
       : []),

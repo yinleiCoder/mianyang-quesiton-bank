@@ -7,6 +7,8 @@
 // 本文件只在服务端被 page.jsx 引用（含 next/headers 的调用链），不要被客户端组件 import。
 import { cache } from "react"
 import { getAuthContext } from "@/lib/auth"
+import { getMyWaitingCount } from "@/lib/approval-inbox"
+import { processTtl } from "@/lib/process-cache"
 import { createClient } from "@/lib/supabase/server"
 import { loadMyQuestions, WORKBENCH_FILTERS } from "@/lib/question-workbench"
 
@@ -26,56 +28,58 @@ export const getMyRows = cache(async () => {
   return rows ?? []
 })
 
-export const getBankCount = cache(async () => {
-  const supabase = await createClient()
-  const { count, error } = await supabase
-    .from("question_versions")
-    .select("id, question:questions!question_versions_question_id_fkey!inner(id)", { count: "exact", head: true })
-    .eq("status", "published")
-    .eq("question.state", "live")
-  // 统计卡必须查得到，否则数字会静默显示成 0（错误由 (app)/error.jsx 兜底）
-  if (error) throw error
-  return count ?? 0
-})
+export const getBankCount = cache(async () =>
+  // 全站同一份、变化极慢：进程内 60 秒。新题入库延迟最多一分钟可见。
+  processTtl("bank-count", 60 * 1000, async () => {
+    const supabase = await createClient()
+    const { count, error } = await supabase
+      .from("question_versions")
+      .select("id, question:questions!question_versions_question_id_fkey!inner(id)", { count: "exact", head: true })
+      .eq("status", "published")
+      .eq("question.state", "live")
+    // 统计卡必须查得到，否则数字会静默显示成 0（错误由 (app)/error.jsx 兜底）
+    if (error) throw error
+    return count ?? 0
+  })
+)
 
 export const getMyWaiting = cache(async () => {
-  const ctx = await getAuthContext()
-  // 统一收件箱视图：题目与试卷两类待办都算进来（与侧栏角标同口径）
-  const { count, error } = await (await createClient())
-    .from("approval_inbox")
-    .select("id", { count: "exact", head: true })
-    .eq("state", "waiting")
-    .contains("assigned_user_ids", [ctx.user?.id ?? ""])
-  if (error) throw error
-  return count ?? 0
+  // 与侧栏角标共用 lib/approval-inbox.js 的请求内缓存：同一请求只查一次。
+  return getMyWaitingCount()
 })
 
-export const getAdminStats = cache(async () => {
-  const supabase = await createClient()
-  const [schoolsC, usersC, nodesC, tagsC, unassignedC] = await Promise.all([
-    supabase.from("schools").select("id", { count: "exact", head: true }),
-    supabase.from("profiles").select("user_id", { count: "exact", head: true }),
-    supabase.from("subject_nodes").select("id", { count: "exact", head: true }),
-    supabase.from("tags").select("id", { count: "exact", head: true }),
-    // 待指派 = 处理人池为空的在途任务（题目与试卷都要看到，否则管理员会漏派试卷）
-    supabase.from("approval_inbox").select("id", { count: "exact", head: true }).eq("state", "waiting").eq("assigned_user_ids", "{}"),
-  ])
-  return {
-    schools: schoolsC.count ?? 0,
-    users: usersC.count ?? 0,
-    nodes: nodesC.count ?? 0,
-    tags: tagsC.count ?? 0,
-    unassigned: unassignedC.count ?? 0,
-  }
-})
+export const getAdminStats = cache(async () =>
+  // 与调用者无关的全局计数：进程内 5 分钟（侧栏角标仍是实时的）
+  processTtl("admin-stats", 5 * 60 * 1000, async () => {
+    const supabase = await createClient()
+    const [schoolsC, usersC, nodesC, tagsC, unassignedC] = await Promise.all([
+      supabase.from("schools").select("id", { count: "exact", head: true }),
+      supabase.from("profiles").select("user_id", { count: "exact", head: true }),
+      supabase.from("subject_nodes").select("id", { count: "exact", head: true }),
+      supabase.from("tags").select("id", { count: "exact", head: true }),
+      // 待指派 = 处理人池为空的在途任务（题目与试卷都要看到，否则管理员会漏派试卷）
+      supabase.from("approval_inbox").select("id", { count: "exact", head: true }).eq("state", "waiting").eq("assigned_user_ids", "{}"),
+    ])
+    return {
+      schools: schoolsC.count ?? 0,
+      users: usersC.count ?? 0,
+      nodes: nodesC.count ?? 0,
+      tags: tagsC.count ?? 0,
+      unassigned: unassignedC.count ?? 0,
+    }
+  })
+)
 
 // 平台规模（0114 的 platform_stats）：学校 / 学生 / 教师 / 市区。
 // 走 SECURITY DEFINER RPC：profiles 的 RLS 只让看本人/同校，直接 count 会数少。
-export const getPlatformStats = cache(async () => {
-  const { data, error } = await (await createClient()).rpc("platform_stats")
-  if (error) throw error
-  return data ?? { schools: 0, students: 0, teachers: 0, cities: 0 }
-})
+export const getPlatformStats = cache(async () =>
+  // 全站规模，5 分钟内不会变到看得出来的程度
+  processTtl("platform-stats", 5 * 60 * 1000, async () => {
+    const { data, error } = await (await createClient()).rpc("platform_stats")
+    if (error) throw error
+    return data ?? { schools: 0, students: 0, teachers: 0, cities: 0 }
+  })
+)
 
 export const getRecent = cache(async () => {
   const supabase = await createClient()

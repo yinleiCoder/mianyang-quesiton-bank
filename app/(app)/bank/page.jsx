@@ -23,6 +23,7 @@ import { BankFilters } from "@/components/bank/bank-filters"
 import { PageJump } from "@/components/page-jump"
 import { PageHeader } from "@/components/page-header"
 import { EmptyState } from "@/components/empty-state"
+import { PandaIllustration } from "@/components/panda-illustration"
 import { Badge } from "@/components/ui/badge"
 import { BookOpenIcon, ChevronLeftIcon, ChevronRightIcon, FileQuestionIcon } from "lucide-react"
 
@@ -204,6 +205,12 @@ export default async function BankPage({ searchParams }) {
       {rows.length === 0 ? (
         <EmptyState
           icon={FileQuestionIcon}
+          illustration={
+            <PandaIllustration
+              name={shortCircuit || hasFilters ? "thoughtful" : "happy"}
+              className="size-28"
+            />
+          }
           title={shortCircuit || hasFilters ? "没有符合条件的题目" : "题库还是空的"}
           description={
             shortCircuit || hasFilters

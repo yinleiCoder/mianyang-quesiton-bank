@@ -14,6 +14,7 @@ import { PaperDeleteButton } from "@/components/papers/paper-delete-button"
 import { PageJump } from "@/components/page-jump"
 import { PageHeader } from "@/components/page-header"
 import { EmptyState } from "@/components/empty-state"
+import { PandaIllustration } from "@/components/panda-illustration"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -148,6 +149,7 @@ export default async function PapersPage({ searchParams }) {
         myTasks.rows.length === 0 ? (
           <EmptyState
             icon={ClipboardListIcon}
+            illustration={<PandaIllustration name="content" className="size-28" />}
             title="还没有分给你的子卷任务"
             description="创始人组卷时可以把某大题的一段题号分给其他老师 —— 分到之后，你会在这里看到它。"
           />
@@ -188,6 +190,7 @@ export default async function PapersPage({ searchParams }) {
       ) : papers.length === 0 ? (
         <EmptyState
           icon={FileStackIcon}
+          illustration={<PandaIllustration name="thoughtful" className="size-28" />}
           title={tab === "mine" ? "你还没有创建过试卷" : "组卷库里还没有试卷"}
           description={
             tab === "mine"

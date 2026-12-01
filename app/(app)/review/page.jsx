@@ -1,6 +1,7 @@
 // 审批收件箱：我的待办 + 已处理 + 管理员管理视图（学校管理员=本校；系统管理员=全量含待指派）
 import { requireUser } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
+import { loadSchools, loadSubjectNodes } from "@/lib/reference-data"
 import { flowableIdsOf, loadInbox, publishableIdsOf } from "@/lib/review-workbench"
 import { ReviewInbox } from "@/components/review/review-inbox"
 import { PageHeader } from "@/components/page-header"
@@ -10,11 +11,14 @@ export const metadata = { title: "审批收件箱" }
 export default async function ReviewPage() {
   const ctx = await requireUser()
   const supabase = await createClient()
+  // 科目树/学校名是缓存的共享字典：三批 assemble 共用这一份，避免每批各查一次
+  const [nodes, schools] = await Promise.all([loadSubjectNodes(), loadSchools()])
   const { mineRows, decidedRows, manageRows } = await loadInbox(
     supabase,
     ctx.user.id,
     ctx.isAdmin ? "admin" : ctx.isSchoolAdmin ? "school" : null,
-    ctx.profile?.school_id
+    ctx.profile?.school_id,
+    { nodes, schools }
   )
 
   const canManage = ctx.isAdmin || ctx.isSchoolAdmin

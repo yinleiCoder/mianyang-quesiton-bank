@@ -36,13 +36,15 @@ export default async function ApkDownloadPage({ searchParams }) {
   return (
     <div className="flex min-h-svh flex-col items-center justify-center bg-muted/40 px-4 py-10">
       <div className="w-full max-w-sm rounded-2xl border bg-card p-6 text-center">
-        <img
-          src="/mianyang.svg"
-          alt=""
-          width={44}
-          height={44}
-          className="mx-auto size-11 object-contain"
-        />
+        <div className="mx-auto w-11 rounded-lg bg-white p-0.5 ring-1 ring-black/5 dark:ring-white/10">
+          <img
+            src="/mianyang.svg"
+            alt=""
+            width={44}
+            height={44}
+            className="size-full object-contain"
+          />
+        </div>
         <h1 className="mt-4 text-lg font-semibold tracking-tight">
           正在准备 {variant.label}版安装包
         </h1>

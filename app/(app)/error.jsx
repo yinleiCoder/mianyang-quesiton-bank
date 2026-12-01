@@ -8,7 +8,7 @@ import * as Sentry from "@sentry/nextjs"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { TriangleAlertIcon } from "lucide-react"
+import { PandaIllustration } from "@/components/panda-illustration"
 
 export default function AppError({ error, retry }) {
   useEffect(() => {
@@ -22,9 +22,8 @@ export default function AppError({ error, retry }) {
     <div className="flex flex-1 items-center justify-center">
       <Card className="w-full max-w-md">
         <CardHeader className="items-center text-center">
-          <div className="flex size-12 items-center justify-center rounded-full bg-destructive/10">
-            <TriangleAlertIcon className="size-6 text-destructive" />
-          </div>
+          {/* 2026-12-01：错误态换成安慰熊猫，比红色感叹号柔和 */}
+          <PandaIllustration name="comfort" className="size-20" />
           <CardTitle className="text-lg">页面加载失败</CardTitle>
           <CardDescription>
             数据查询或渲染时出错，可能是网络波动或会话过期。可重试一次；若反复失败请联系系统管理员。

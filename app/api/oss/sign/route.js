@@ -1,8 +1,10 @@
 // OSS 直传预签名（POST 表单，HMAC-SHA1）：AccessKey 只存在于服务端 .env.local，
 // 客户端只能拿到覆盖单次上传的 policy/signature，且对象 key 一律由本路由生成（不信任客户端路径）。
 // 用途与上限见 lib/media-spec.js（唯一真源，前端上传器共用同一张表）：
-//   · question_media → qbank/…（上传后由客户端调 register_media 登记，随草稿保存挂版本引用，GC 管清理）
-//   · avatar        → avatars/…（仅写入 profiles.avatar_url，不登记 media_objects，避免被 GC 误删仍被引用的头像）
+//   · question_media    → qbank/…（上传后由客户端调 register_media 登记，随草稿保存挂版本引用，GC 管清理）
+//   · avatar            → avatars/…（仅写入 profiles.avatar_url，不登记 media_objects，避免被 GC 误删仍被引用的头像）
+//   · profile_background → backgrounds/…（「我的」页背景，≤8MB；仅写入 profiles.background_url，
+//                         不登记 media_objects，换图后旧对象暂不删除）
 // 同一客户端签名复用 OSS 官方 policy 约束：content-length-range / 精确 key / Content-Type 精确匹配。
 // 鉴权两种来源：网页端 SSR cookie；Flutter 客户端用 Authorization: Bearer <supabase access_token>（无需 cookie）。
 import { createHmac, randomUUID } from "crypto"

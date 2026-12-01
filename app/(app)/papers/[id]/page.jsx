@@ -60,7 +60,7 @@ export default async function PaperDetailPage({ params }) {
   // 学校名单先取（走缓存，命中时零往返），再把它传给 loadPeople ——
   // 否则 loadPeople 内部会为同样那几行再查一次（见 lib/people.js 文件头）。
   const schools = await loadSchools()
-  const [snapshot, health, nodes, people, canGradeRes] = await Promise.all([
+  const [snapshot, health, nodes, people, canGradeRes, inFlightRes, attemptRes] = await Promise.all([
     loadPaperVersion(supabase, versionId),
     loadPaperHealth(supabase, versionId),
     loadSubjectNodes(),
@@ -79,6 +79,18 @@ export default async function PaperDetailPage({ params }) {
         return { data: null, error: new Error("can_grade_paper 查询失败") }
       }
     })(),
+    // 在流版本与「有没有人考过」都只依赖试卷 id，并进同一波：
+    // 原来放在 snapshot 之后串行等，白白多两个往返（跨境 ~0.4–1.5s）。
+    supabase
+      .from("paper_versions")
+      .select("id, version_no, status")
+      .eq("paper_id", id)
+      .in("status", ["draft", "pending_group", "pending_city", "returned"])
+      .order("version_no", { ascending: false }),
+    supabase
+      .from("exam_attempts")
+      .select("id", { count: "exact", head: true })
+      .eq("paper_id", id),
   ])
   const { pathOf } = indexNodes(nodes)
   const chip = paperStatusChip(snapshot.status)
@@ -103,25 +115,17 @@ export default async function PaperDetailPage({ params }) {
 
   // 在流版本（草稿/审核中/退回）。详情页主预览默认是已入库版，改版草稿要单独给入口，
   // 否则发起改版之后这份草稿就"消失"了（2026-10-22 用户报）。
-  const { data: inFlightVersions } = await supabase
-    .from("paper_versions")
-    .select("id, version_no, status")
-    .eq("paper_id", id)
-    .in("status", ["draft", "pending_group", "pending_city", "returned"])
-    .order("version_no", { ascending: false })
-  const inFlightVersion = inFlightVersions?.[0] ?? null
-  const hasInFlight = (inFlightVersions ?? []).length > 0
-  const hasWaitingApproval = (inFlightVersions ?? []).some(
+  const inFlightVersions = inFlightRes.data ?? []
+  const inFlightVersion = inFlightVersions[0] ?? null
+  const hasInFlight = inFlightVersions.length > 0
+  const hasWaitingApproval = inFlightVersions.some(
     (v) => v.status === "pending_group" || v.status === "pending_city"
   )
 
   // 能不能删（决定「删除」出不出现）。判据与服务端 delete_paper 的断言同一条（0091）：
   // **有没有人考过** + 有没有在审任务。改版草稿/已退回本身不挡整卷删除（它没有在审任务）；
   // 真正拦人的仍是 RPC 里的断言与 exam_attempts 的 ON DELETE RESTRICT。
-  const { count: attemptCount } = await supabase
-    .from("exam_attempts")
-    .select("id", { count: "exact", head: true })
-    .eq("paper_id", id)
+  const attemptCount = attemptRes.count
   const canDelete = isOwner && (attemptCount ?? 0) === 0 && !hasWaitingApproval
 
   return (

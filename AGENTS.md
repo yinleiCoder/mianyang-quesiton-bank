@@ -8,6 +8,39 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## 品牌、Lottie 与熊猫插画（2026-12-01）
+
+用户这一轮要求：换「爱心熊猫」logo、网站也接入动画、空状态/404/加载用熊猫与 Lottie 增色。
+
+- **logo 唯一源**：`docs/软件logo/爱心熊猫.svg`，已原地覆盖 `public/mianyang.svg`
+  （Flutter 侧是 `mianyang_quiz/assets/mianyang.svg`，两份逐字节一致）。
+  4 个页面内 logo 都套了白色圆角底板（`rounded-lg bg-white p-0.5 ring-1 ...`）——
+  熊猫是黑色描边，深色主题下需要浅色底衬。
+- **图标生成**：`node scripts/build-brand-icons.mjs`（sharp，已随 Next 装进 node_modules）
+  读 `public/mianyang.svg`，生成 `mianyang_quiz/assets/app_icon.png`（1024 白底圆角、10% 边距）、
+  `app/favicon.ico`（16~256 六档）、`app/icon.svg`、`app/apple-icon.png`。
+  改了 logo 就跑一次；Flutter 端再跑 `dart run flutter_launcher_icons`。
+- **Lottie（网站）**：`components/lottie-illustration.jsx` 是唯一入口。
+  它是客户端组件，用 `next/dynamic(..., { ssr:false })` 加载 `lottie-react`，
+  JSON 运行时 `fetch`（模块级 Promise 缓存），**不要把动画 JSON import 进 JS chunk**。
+  资源在 `public/lottie/`，文件名一律 ASCII：`empty.json`（没有数据）、`waiting.json`（等待）。
+  只放装饰位置（空状态、404、路由加载骨架）；不要把数据卡片改成循环动画。
+- **空状态**：`components/empty-state.jsx` 默认渲染 `empty.json`；传
+  `illustration={<PandaIllustration name="..." />}` 可换成熊猫，传 `illustration={false}`
+  回到中性图标（密集管理表格用）。
+- **熊猫 SVG**：12 张在 `public/panda/`（ASCII 名），名称映射在
+  `lib/panda-illustrations.js`，组件是 `components/panda-illustration.jsx`（服务端 `<img>`）。
+  不要直接写 `/panda/xxx.svg` 路径。
+  ⚠ 其中 `excited/tongue/joyful` 原来靠 `<style>` 的 class 填色；**flutter_svg 不认
+  CSS 选择器**，客户端那三份会整只画成黑色（2026-12-01 签到弹窗）。两边已内联 `fill`，
+  换图后跑 `node mianyang_quiz/tool/flatten_svg_css.mjs mianyang_quiz/assets/svgs public/panda`，
+  客户端有 `test/widgets/app_panda_assets_test.dart` 兜底。
+- **404**：`app/not-found.jsx` + `app/(app)/not-found.jsx` + `components/not-found-content.jsx`
+  （此前没有自定义 404，是 Next 默认页）。
+- 验证：`npm run build`（只跑一次，确认有真实路由表）→ `npm run dev` 手测
+  `/不存在的路径`、任意空列表页、`/login` 与深色主题 logo；网络面板不应出现
+  910KB 的首页签到展览 JSON（网站没有签到/练习页，不复制它）。
+
 ## 查重（2026-09-29 接入界面）
 
 引擎早就写好了（0035 的 `import_find_similar`，那个迁移自己标了「v1 未接 UI」），

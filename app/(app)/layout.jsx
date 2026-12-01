@@ -7,6 +7,7 @@ import { loadSchools, schoolNameOf } from "@/lib/reference-data"
 import { loadOpenFeedbackCount } from "@/lib/feedback"
 import { loadOpenReportCount } from "@/lib/question-reports"
 import { loadMyTaskCount } from "@/lib/paper-assignments"
+import { getMyWaitingCount } from "@/lib/approval-inbox"
 import { AppBreadcrumb } from "@/components/app-breadcrumb"
 import { AppSidebar } from "@/components/app-sidebar"
 import {
@@ -55,84 +56,50 @@ export default async function AppLayout({ children }) {
 async function AppSidebarData() {
   const ctx = await requireUser()
   const profile = ctx.profile
+  const supabase = await createClient()
 
-  // 学校名走缓存的参考数据：每个页面都要用的一份名单，不该每次页面加载都打一次往返。
-  let schoolName = null
-  let openFeedback = 0
-  let openReviews = 0
-  if (profile?.school_id) {
-    try {
-      schoolName = schoolNameOf(await loadSchools(), profile.school_id)
-    } catch {
-      // 学校名是装饰性的：参考数据抖动不该让整个受保护区进 500。
-      // 名字缺失时侧栏照常渲染，只是不显示学校。
-      schoolName = null
-    }
-  }
-  // 两个角标（反馈收件箱 / 我的待办）是装饰性的：查询失败不该让所有页面跟着进错误边界，退回 0 即可
-  const needsCounts = ctx.isAdmin || ctx.isApprover || ctx.isSchoolAdmin
-  if (needsCounts) {
-    const supabase = await createClient()
-    // 审批收件箱角标（Gmail 式）＝ 分给我的待处理审批任务数。只取 count、不取行：
-    // 走 idx_approvals_inbox 那条部分索引，比拉一遍列表便宜得多。
-    // 组长/专家/管理员之外的账号没有这条导航，也就不查。
-    try {
-      // 走统一收件箱视图：题目与试卷两类待办都要算进角标，
-      // 只查 approvals 会让新提交的试卷"提交了但角标不动"，而且不报错
-      const { count } = await supabase
-        .from("approval_inbox")
-        .select("id", { count: "exact", head: true })
-        .contains("assigned_user_ids", [ctx.user.id])
-        .eq("state", "waiting")
-      openReviews = count ?? 0
-    } catch {
-      openReviews = 0
-    }
-    if (ctx.isAdmin) {
-      try {
-        openFeedback = await loadOpenFeedbackCount(supabase)
-      } catch {
-        openFeedback = 0
-      }
-    }
-  }
-
-  // 题目反馈角标单独判断，**不能并进上面的 needsCounts**：
-  // 那个的口径是 isAdmin || isApprover || isSchoolAdmin，**不含普通教师**，
-  // 而普通教师恰恰是题目作者 —— 这个角标最主要的受众。
-  // 能处理反馈的人 = 作者 / 该校学校管理员 / 系统管理员（与服务端 can_handle_question_report 同口径）。
-  let openReports = 0
-  if (ctx.isTeacher || ctx.isSchoolAdmin || ctx.isAdmin) {
-    try {
-      openReports = await loadOpenReportCount(await createClient())
-    } catch {
-      openReports = 0
-    }
-  }
-
-  // 子卷任务角标（0085 协同组卷）：**被指派人的通知面** —— 别人把一段子卷分给你，
-  // 你不去「我参与的」翻就看不见。与题目反馈同一档判断（受众是普通教师），
-  // 失败退回 0：角标是装饰性的，不该让所有页面跟着进错误边界。
-  let openPaperTasks = 0
-  if (ctx.isTeacher || ctx.isSchoolAdmin || ctx.isAdmin) {
-    try {
-      openPaperTasks = await loadMyTaskCount(await createClient())
-    } catch {
-      openPaperTasks = 0
-    }
-  }
-
-  // 阅卷角标（0148）：我认领的待批 + 我能认领的未认领。
-  // 受众是公共池里的普通教师，不能并进 needsCounts；失败退 0（装饰性）。
-  let openGrading = 0
-  if (ctx.isTeacher || ctx.isSchoolAdmin || ctx.isAdmin) {
-    try {
-      const { data } = await (await createClient()).rpc("count_my_grading_pool")
-      openGrading = Number(data?.mine ?? 0) + Number(data?.pool ?? 0)
-    } catch {
-      openGrading = 0
-    }
-  }
+  // 角标受众的口径（与原来逐段判断一致）：
+  //   · 审批收件箱：管理员 / 审批人 / 学校管理员；
+  //   · 反馈、题目反馈、子卷任务、阅卷池：普通教师也要看。
+  // 各角标互不依赖，**并行**发出；任何一个失败只把它自己退回 0——
+  // 它们是装饰性信息，不该让整块侧栏（乃至所有页面）跟着进错误边界。
+  const canSeeReviewBadges = ctx.isAdmin || ctx.isApprover || ctx.isSchoolAdmin
+  const canSeeTeacherBadges = ctx.isTeacher || ctx.isSchoolAdmin || ctx.isAdmin
+  const [schoolName, openReviews, openFeedback, openReports, openPaperTasks, openGrading] =
+    await Promise.all([
+      // 学校名走缓存的参考数据，失败不显示（装饰性）
+      profile?.school_id
+        ? loadSchools()
+            .then((list) => schoolNameOf(list, profile.school_id))
+            .catch(() => null)
+        : Promise.resolve(null),
+      // 审批收件箱角标（Gmail 式）＝ 分给我的待处理审批任务数。
+      // 走统一收件箱视图：题目与试卷两类待办都要算进角标。
+      canSeeReviewBadges
+        ? getMyWaitingCount().catch(() => 0)
+        : Promise.resolve(0),
+      ctx.isAdmin
+        ? loadOpenFeedbackCount(supabase).catch(() => 0)
+        : Promise.resolve(0),
+      // 题目反馈：能处理的人 = 作者 / 该校学校管理员 / 系统管理员
+      canSeeTeacherBadges
+        ? loadOpenReportCount(supabase).catch(() => 0)
+        : Promise.resolve(0),
+      // 子卷任务（0085）：被指派人的通知面
+      canSeeTeacherBadges
+        ? loadMyTaskCount(supabase).catch(() => 0)
+        : Promise.resolve(0),
+      // 阅卷角标（0148）：我认领的待批 + 我能认领的未认领
+      canSeeTeacherBadges
+        ? supabase
+            .rpc("count_my_grading_pool")
+            .then(
+              ({ data }) =>
+                Number(data?.mine ?? 0) + Number(data?.pool ?? 0)
+            )
+            .catch(() => 0)
+        : Promise.resolve(0),
+    ])
 
   return (
     <AppSidebar
