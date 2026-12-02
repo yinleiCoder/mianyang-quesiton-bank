@@ -353,8 +353,8 @@ export function AppSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" render={<Link href="/dashboard" />}>
               {/* 收折成图标栏时容器缩到侧栏内容框，避免 logo 被裁切；
-                  白色底板保证熊猫的黑色描边在深色主题下也清楚。 */}
-              <div className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-white p-0.5 ring-1 ring-black/5 group-data-[collapsible=icon]:size-full dark:ring-white/10">
+                  「职教高考联盟」logo 自带浅色圆角底，深浅主题都清楚，不用再垫白板。 */}
+              <div className="flex aspect-square size-8 shrink-0 items-center justify-center group-data-[collapsible=icon]:size-full">
                 <img
                   src="/mianyang.svg"
                   alt=""

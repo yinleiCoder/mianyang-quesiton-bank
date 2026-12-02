@@ -8,17 +8,24 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-## 品牌、Lottie 与熊猫插画（2026-12-01）
+## 品牌、Lottie 与熊猫插画（2026-12-01；logo 2026-12-02 换成「职教高考联盟」）
 
 用户这一轮要求：换「爱心熊猫」logo、网站也接入动画、空状态/404/加载用熊猫与 Lottie 增色。
+（2026-12-02 起 logo 再换成「职教高考联盟」：深蓝/钢蓝字形 + 米色几何圆角底。）
 
-- **logo 唯一源**：`docs/软件logo/爱心熊猫.svg`，已原地覆盖 `public/mianyang.svg`
+- **logo 唯一源**：`docs/软件logo/职教高考联盟.svg`，已原地覆盖 `public/mianyang.svg`
   （Flutter 侧是 `mianyang_quiz/assets/mianyang.svg`，两份逐字节一致）。
-  4 个页面内 logo 都套了白色圆角底板（`rounded-lg bg-white p-0.5 ring-1 ...`）——
-  熊猫是黑色描边，深色主题下需要浅色底衬。
+  新 logo 自带米色几何圆角底，4 个页面内 logo **直接展示原图**，不再垫白色圆角底板
+  （旧爱心熊猫是黑色描边，才需要浅色底衬）。
+  源图 viewBox 是 1026×1028（不是 1024 见方），生成脚本会先等比归一，别假定尺寸。
 - **图标生成**：`node scripts/build-brand-icons.mjs`（sharp，已随 Next 装进 node_modules）
   读 `public/mianyang.svg`，生成 `mianyang_quiz/assets/app_icon.png`（1024 白底圆角、10% 边距）、
-  `app/favicon.ico`（16~256 六档）、`app/icon.svg`、`app/apple-icon.png`。
+  `app/favicon.ico`（16~256 六档）、`app/icon.svg`（原图复制）、`app/apple-icon.png`。
+  网页三件产物直接用原图铺满；只有 app_icon.png 加白底板与 10% 边距，那是给 Android
+  自适应图标留安全区的（108dp 画布只有中间 72dp 一定可见）。
+  ⚠ 拼接底板 SVG 时根节点必须保留 `xmlns:xlink` 与 `fill="none"`：旧「职教」源图里
+  有 `<use xlink:href>` 和只描边、不写 `fill` 的路径，漏掉前者 XML 解析失败，
+  漏掉后者那些路径会被填成黑色。以后换图同样要防这两种情况。
   改了 logo 就跑一次；Flutter 端再跑 `dart run flutter_launcher_icons`。
 - **Lottie（网站）**：`components/lottie-illustration.jsx` 是唯一入口。
   它是客户端组件，用 `next/dynamic(..., { ssr:false })` 加载 `lottie-react`，

@@ -130,15 +130,13 @@ export function DownloadPageClient() {
       <div className="relative mx-auto w-full max-w-3xl px-4 py-10 md:py-16">
         {/* 品牌区 */}
         <div className="flex items-center justify-center gap-2.5">
-          <div className="shrink-0 rounded-lg bg-white p-0.5 ring-1 ring-black/5 dark:ring-white/10">
-            <img
-              src="/mianyang.svg"
-              alt=""
-              width={40}
-              height={40}
-              className="size-10 shrink-0 object-contain"
-            />
-          </div>
+          <img
+            src="/mianyang.svg"
+            alt=""
+            width={40}
+            height={40}
+            className="size-10 shrink-0 object-contain"
+          />
           <div className="leading-tight">
             <p className="text-base font-semibold tracking-tight">职教高考联盟</p>
             <p className="text-xs text-muted-foreground">多校共建 · 全市共享</p>
