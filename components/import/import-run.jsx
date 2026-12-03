@@ -19,6 +19,11 @@ import { SourceFileError } from "@/lib/image-client"
 import { parseAndSavePages, parseAnswerSource, MissingKeyError } from "@/lib/import-parse-client"
 import { AiConfigLink } from "@/components/settings/ai-config-link"
 import { useDeepSeekPrefs } from "@/lib/use-deepseek-prefs"
+import {
+  startImportKeepAlive,
+  keepImportAlive,
+  stopImportKeepAlive,
+} from "@/lib/import-keepalive"
 import { PlayIcon, PauseIcon, RotateCcwIcon, AlertTriangleIcon, Loader2Icon } from "lucide-react"
 
 // 解析节奏：**只有一条车道**，不再提供"多车道并发"档位。
@@ -146,6 +151,7 @@ export function ImportRun({
     window.addEventListener("pagehide", release)
     return () => {
       stopRef.current = true
+      stopImportKeepAlive()
       window.removeEventListener("pagehide", release)
       release()
     }
@@ -156,7 +162,10 @@ export function ImportRun({
   // 而页面上还停在"解析中"的旧状态上——那正是"回来点继续解析像是没反应"的来源之一。
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") progressRef.current?.()
+      if (document.visibilityState !== "visible") return
+      // 后台保活音频若被浏览器/系统暂停，回到前台时补一次 play
+      keepImportAlive()
+      progressRef.current?.()
     }
     document.addEventListener("visibilitychange", onVisible)
     return () => document.removeEventListener("visibilitychange", onVisible)
@@ -478,8 +487,14 @@ export function ImportRun({
     setRunning(true)
     setStopping(false)
     setError(null)
+    // **必须在任何 await 之前**：play() 需要这次点击的用户手势，否则被自动播放策略拒绝。
+    // 静音音频让标签页在后台不被冻结/强节流，用户切走或最小化也能继续解析。
+    startImportKeepAlive()
     // 心跳：让其他标签页知道这里在跑（15 秒没心跳就视为已停止）
-    const beat = setInterval(() => acquireRunLock(job.id), 5000)
+    const beat = setInterval(() => {
+      acquireRunLock(job.id)
+      keepImportAlive()
+    }, 5000)
     try {
       // 答案区必须先读完：等题目页跑过之后再补答案键，已解析的页补不回来
       if (needAnswerPrepass) {
@@ -490,6 +505,7 @@ export function ImportRun({
       await runLane(0)
     } finally {
       clearInterval(beat)
+      stopImportKeepAlive()
       releaseRunLock(job.id)
       // **running 只在循环真正退出后才置 false**：提前放开会让开始按钮在收尾期间
       // 可点，而 start() 又因 startedRef 还在而拒绝——那一下就是"点了没反应"。
@@ -581,11 +597,12 @@ export function ImportRun({
         )}
       </div>
 
-      {/* 跑批是浏览器里的循环（源文件不上传），标签页被浏览器休眠/重载就会停在半路。
-          提前说清楚，比事后让人以为"卡死了"强。 */}
+      {/* 跑批是浏览器里的循环（源文件不上传），所以用静音音频保活，让标签页在后台不被
+          冻结/强节流。提前说清楚能做什么、什么情况仍会中断，比事后让人以为"卡死了"强。 */}
       <p className="text-xs text-muted-foreground/80">
-        解析在本标签页里进行，请保持页面打开。切走标签页后浏览器可能把它休眠或重新加载；
-        回来若停在半路，点「继续解析」即可——文件被清掉时先「重新选择文件」，已解析的页不会重跑。
+        解析在本标签页里进行。开始后会自动播放一段无声音频保活，切走标签页或最小化窗口也会继续解析，
+        可以放心去做别的事。只有关闭浏览器、系统休眠或浏览器内存不足丢弃页面才会中断——
+        回来点「继续解析」即可（文件被清掉时先「重新选择文件」），已解析的页不会重跑。
       </p>
 
       {/* 答案区（0146）：单独一行说清它现在是什么状态——「待解析 / 解析中 3/10 / 已解析 N 条 /

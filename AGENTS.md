@@ -528,6 +528,12 @@ AI 智能解析的任务**绑定创建它的老师**，不同老师完全隔离�
   不再提前放出开始按钮（那一下会被 `startedRef` 静默忽略，是"没反应"的直接来源）。
   `ImportPage` 的两个页签（解析进度/校对入库）**共用同一个 `ImportRun` 实例**（hidden 包一层），
   **别改回条件挂载**——切到校对页会触发清理函数停止认领。
+  2026-12-03 再补一层：**解析期间用静音音频保活标签页**（`lib/import-keepalive.js`），
+  `start()` 在**任何 await 之前**同步 `play()`（自动播放策略要求用户手势），循环 0.25s
+  静音 WAV；解析收尾/卸载时停止。浏览器不会冻结"正在播放音频"的标签页，所以切走或
+  最小化仍会继续解析。别改成 `muted`/`volume=0`（可能不被算作正在播放），也别指望
+  `setTimeout` 或 Worker 能扛住冻结。它挡不住关浏览器/系统休眠/页面被丢弃——库里进度
+  仍在，回来点「继续解析」即可。
 - **「我的题目」一键提交审核点了没反应**：两种成因一起修了——
   ① `runBulk` 不再回读 `submittable` / `cityIds` 的闭包，ids 在打开确认框时就存进 `bulk` 状态；
   空数组也会给 toast，不再静默 return（与 review-inbox 的批量同口径）。
@@ -575,3 +581,42 @@ AI 智能解析的任务**绑定创建它的老师**，不同老师完全隔离�
 - **文案三处修正**（数字本身验过是对的）：① 「数据窗口 90 天」→ 掌握力 365 天、其余 90 天
   （勤奋/进步 28 天）；② 删掉「只对自己可见」（同班已互相可见）；③ 空态的
   「每题至少 5 份已判分作答」写错了，真实门槛各轴独立，见 `widgets/learning_profile_methodology.dart`。
+
+## 2026-12-03 四个交互修复（防连点 / 手机打印字体 / 设备下线 / 测试通知）
+
+### 按钮防连点
+- 网页端 `components/ui/button.jsx` 统一兜一层单飞：`onClick` 返回 Promise 时按钮禁用至完成；
+  `type="submit"` 且没有异步返回值时按住 600ms。同步的本地按钮（翻页、加减、格式化）**不加延时**
+  ——不要改成全局 300ms 节流，那会把正常连点一起吃掉。
+- Flutter 主按钮统一走 `DuoButton`，现在套 `TapGate`（`lib/widgets/tap_gate.dart`）：
+  350ms 内只认第一下。`TextButton` / `IconButton` 等 Material 按钮不经过它，
+  重复提交仍要靠页面自己的 busy/loading。
+- 「发送测试提醒」单独加了 `_testing` 禁用；新增的异步按钮优先用 `DuoButton` 或自己的 busy 态。
+
+### 手机打印中文字体
+- 2026-12-03 真机反馈「题目详情打印提示没有找到可用的中文字体」：Android 系统字体几乎都是 `.ttc`，
+  `pdf` 包解析不了。现在**系统字体优先**（Windows 黑体覆盖面更全），全部读不到再退到随包内置的
+  `mianyang_quiz/assets/fonts/noto-sans-sc-regular.ttf`（网页端 `public/fonts` 的同一份 GB2312 子集）
+  ——手机端实际走的就是这一条。
+- `QuestionPdfService` 用 **Helvetica 作 base、CJK 子集作 `fontFallback`**：子集被网页 PDF 的
+  断行手术把 U+002D 改成零宽，且 U+2011 与它共用零宽字形；直接把子集当 base 会让
+  `MY-2026-01` 少横杠。正文里的 U+2010/U+2011 先折回 ASCII `-`。
+- 这份字体是从网页端 `public/fonts/noto-sans-sc-regular.ttf` **手工复制**过来的；
+  重新跑 `scripts/build-cjk-subset.mjs` 之后要再拷一次，否则两端 PDF 的字集不一致。
+- `answerText()` 已移到 `lib/apis/question_pdf_text.dart`，`question_pdf_service.dart` 守住 200 行上限。
+
+### 登录设备被踢「没反应」
+- Flutter `SessionDeviceGuard` 的前台心跳从 5 分钟改成 **60 秒**；被踢后约 1 分钟内本地登出。
+- 网页端新增 `components/session-guard.jsx`（挂在 `app/(app)/layout.jsx`）：可见时每 60 秒调
+  `register_user_device`，返回 false 就 `signOut()` 跳登录页。网页会话因此也会登记进设备列表
+  （名称「网页端」），被踢不必等 access token 自然过期。
+- 设备页文案改成「客户端约 1 分钟；网页端最长约 1 小时」。
+- 两端都依赖 0159 已执行；RPC 不存在时静默跳过，不影响刷题。
+
+### 学习提醒测试通知
+- 专用纯白通知小图标 `android/app/src/main/res/drawable/ic_stat_study.xml`；
+  **不要再用 `@mipmap/ic_launcher`**（自适应图标在部分 OEM 上当通知小图标会不显示）。
+- `NotificationService.showTest()` 现在先申请 Android 13+ 运行时权限、查应用级开关与
+  「学习提醒」渠道，返回 `TestReminderResult`；页面按 `permissionDenied` / `channelDisabled` /
+  `failed` 给具体指引，不再一律谎报「已发送，请检查权限」。
+- OEM 的后台限制/免打扰仍可能拦通知，页面提示里已写明。

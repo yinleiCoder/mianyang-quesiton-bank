@@ -22,6 +22,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { Separator } from "@/components/ui/separator"
+import { SessionGuard } from "@/components/session-guard"
 
 export default async function AppLayout({ children }) {
   // 闸门留在 shell 之前，但只花**本地**验签的时间（requireSession，0 往返）。
@@ -32,6 +33,8 @@ export default async function AppLayout({ children }) {
 
   return (
     <SidebarProvider>
+      {/* 网页端会话守卫：被其它设备踢下线后 1 分钟内自动登出（0159） */}
+      <SessionGuard />
       <Suspense fallback={<AppSidebarSkeleton />}>
         <AppSidebarData />
       </Suspense>

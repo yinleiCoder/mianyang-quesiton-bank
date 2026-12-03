@@ -35,7 +35,8 @@ create policy user_devices_select_own
   using (user_id = (select auth.uid()));
 
 -- 注册 / 心跳：返回 false 表示“这个会话已经不在 auth.sessions 里了”（被其他设备下线）。
--- 每次调用同时刷新 last_seen_at；客户端壳层每 5 分钟与回前台时各调一次。
+-- 每次调用同时刷新 last_seen_at；客户端壳层每 60 秒与回前台时各调一次
+-- （2026-12-03 从 5 分钟收紧，否则被踢后要等 5 分钟才有反应）。
 create or replace function public.register_user_device(
   p_device_name text,
   p_platform text,
