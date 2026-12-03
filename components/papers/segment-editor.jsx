@@ -103,7 +103,7 @@ export function SegmentEditor({ assignment, section, slots: initial, existingIds
     setBusy(false)
     if (error) {
       toast.error(
-        error.code === "40001"
+        error.code === "PT409" || error.code === "40001"
           ? "这一段在别处被改过（或另一个标签页在编辑），请刷新页面后重试"
           : error.message
       )

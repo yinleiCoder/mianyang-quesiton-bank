@@ -323,9 +323,10 @@ export function ImportPage({ nodes, jobs, initial, supportsAnswerZone = true }) 
         </p>
       ) : (
         <>
-          {/* 跑批控制台**不能随页签卸载**：ImportRun 的清理函数会置 stopRef（不再认领新页），
-              解析中途切去「校对入库」再回来，这一轮就被打断了——用户看到的是"切个页签就停了"。
-              用 hidden 包一层，两个页签共用同一个实例，解析在后台继续。 */}
+          {/* 两个页签共用同一个 ImportRun 实例（hidden 包一层）：切去「校对入库」再回来时，
+              实例不重建，实时状态（laneState / 计时 / 错误）都在。
+              2026-12-03 起即使真的卸载也不会停跑批——循环归 lib/import-runner.js 的单例，
+              站内切到别的页面会继续解析；这里保留共用实例只是为了界面状态不丢。 */}
           <div className={tab === "run" ? "" : "hidden"}>
             {/* 跑批期间靠 RPC 回传的进度就地合并（不查库）；重试/跳过这类手动动作才去查 */}
             <ImportRun

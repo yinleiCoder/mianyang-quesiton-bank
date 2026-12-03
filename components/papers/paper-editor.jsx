@@ -123,8 +123,12 @@ export function PaperEditor({ initialSnapshot, nodes }) {
       })
       setSaving(false)
       if (error) {
-        // 40001 = 乐观锁冲突（服务端定义），与其它错误区分开提示
-        toast.error(error.code === "40001" ? "这份草稿在别处被修改过，请刷新页面后重试" : error.message)
+        // PT409 = 乐观锁冲突（0161 起的码）；40001 是旧库的码，保留兼容
+        toast.error(
+          error.code === "PT409" || error.code === "40001"
+            ? "这份草稿在别处被修改过，请刷新页面后重试"
+            : error.message
+        )
         return false
       }
       dispatch({ type: "saved", updatedUs: data.updated_us })

@@ -628,3 +628,30 @@ AI 智能解析的任务**绑定创建它的老师**，不同老师完全隔离�
 - 异常别再静默吞掉：`showTest` 的 catch 会用 `debugPrint` 打出异常与堆栈，
   页面只有一句「发送失败」，日志是唯一线索。
 - OEM 的后台限制/免打扰仍可能拦通知，页面提示里已写明。
+
+## AI 解析在站内切页后继续（2026-12-03，0160/0162）
+
+登录被 AI 解析拖垮的那次事故之后定的口径：**解析循环归模块级单例，不归页面组件**。
+
+- **循环活在哪里**：`lib/import-runner.js` 的 `Map<jobId, runner>`。`ImportRun` 卸载时
+  **只取消订阅**，不置 `stopRef`、不停保活音频、不释放运行锁；只有「暂停」或循环自然结束才停。
+  以前 cleanup 里那三件事会让"站内切个页面就停"，别再改回去。
+- **保活跟着单例**：静音音频（`lib/import-keepalive.js`）在跑批期间一直播；只有最后一个 runner
+  结束时才 `stopImportKeepAlive()`（同一标签页可能同时跑两个任务）。切浏览器标签/最小化本来就靠它。
+- **回来时怎么恢复**：`ImportRun` 从单例恢复 running/stopping，阶段文本走 `runner.status`；
+  8 秒轮询一次 `onProgress`（新实例拿不到旧实例的 setState）。右下角 `ImportRunIndicator`
+  （挂在 `app/(app)/layout.jsx`）在任何页面显示「AI 解析中」并可点回 `/questions/import`。
+- ⚠ **单例状态必须挂在 `window` 上，不能只放模块顶层变量**：Turbopack 会把
+  `lib/import-runner.js` 编进布局与页面两个 chunk，模块级变量会变成两份互不相通的副本
+  （2026-12-03 实测：循环在跑，指示器永远空）。key 是 `__mianyangImportRunnerStore`。
+- ⚠ **组件必须消费 `useSyncExternalStore` 返回的快照，不能在 render 里调
+  `listRunners()/getRunner()`**：React Compiler 会把这种无依赖调用缓存成常量，
+  notify 之后重渲染也还是旧值（指示器不出现的第二个原因）。store 每次 notify 重建
+  `{ version, runners }` 快照，组件读 `snap.runners`。
+- **关浏览器/刷新仍会停**（浏览器进程内跑），断点在 `import_job_pages`，回来继续即可。
+- **租约续命**：`parseAndSavePages` 等模型时每 60 秒调 `import_renew_lease`（0162），
+  单页跑超过 5 分钟也不会被别的 runner 抢走；0162 没执行时静默降级（PGRST202/42883 停掉定时器）。
+- **仍然会冲突时**：`import_save_page` 的租约冲突是 `PT409`（0160），PostgREST 直接回 409、
+  不重试；客户端按 conflict 丢弃并停 lane。**不要改回 40001** —— 那会让 PostgREST 每秒重试，
+  把连接池占满、全站（含登录）一起卡死。试卷乐观锁同理（0161）：
+  `save_paper_draft` / `save_paper_assignment` 的冲突码也是 `PT409`。

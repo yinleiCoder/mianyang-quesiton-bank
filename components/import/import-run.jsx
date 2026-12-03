@@ -9,7 +9,7 @@
 //      已完成的页不会被重跑（认领条件排除了它们）。
 //   3. 页面素材只在需要时渲染：一页 6 张切片约 1.2MB，一次拿太多会把内存吃满。
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { PAGE_STATES, pageStateChip } from "@/lib/import-jobs"
@@ -24,6 +24,16 @@ import {
   keepImportAlive,
   stopImportKeepAlive,
 } from "@/lib/import-keepalive"
+import {
+  getRunner,
+  getRunnerSnapshot,
+  getServerRunnerSnapshot,
+  listRunners,
+  registerRunner,
+  subscribeRunner,
+  unregisterRunner,
+  updateRunner,
+} from "@/lib/import-runner"
 import { PlayIcon, PauseIcon, RotateCcwIcon, AlertTriangleIcon, Loader2Icon } from "lucide-react"
 
 // 解析节奏：**只有一条车道**，不再提供"多车道并发"档位。
@@ -111,6 +121,17 @@ export function ImportRun({
   const [error, setError] = useState(null)
   const stopRef = useRef(false)
   const startedRef = useRef(false)
+  // 跑批单例（本标签页常驻）：站内切页后循环仍在跑，见 lib/import-runner.js。
+  // 必须消费 hook 返回的快照：render 里直接调 listRunners() 会被 React Compiler
+  // 缓存成常量，通知来了也不更新。
+  const runnerSnap = useSyncExternalStore(subscribeRunner, getRunnerSnapshot, getServerRunnerSnapshot)
+  const activeRunner = runnerSnap.runners.find((r) => r.jobId === job.id) ?? null
+  const runnerRef = useRef(null)
+  // 组件是否还挂着：卸载后循环里的 setState 都是空操作，但 onFinished 会真查库，要跳过
+  const mountedRef = useRef(false)
+  const setRunStatus = (patch) => {
+    if (runnerRef.current) updateRunner(runnerRef.current, patch)
+  }
   // 本次会话里老师选择了「跳过答案区」：之后不再尝试预解析（库里也会记 skipped）
   const answerSkippedRef = useRef(false)
   // 跑批循环读的是**这个 ref**，不是 job.answer_key：预解析刚写完的键还没走到父组件的
@@ -144,16 +165,17 @@ export function ImportRun({
   progressRef.current = onProgress
 
   useEffect(() => {
-    // 卸载时让循环退出。在途的那一批会自然跑完并落库——这比强行中断更好：
-    // 中断会让已花的钱白费，而结果落库后页面上是"已完成"。
+    // 只处理"整页真的要走了"（刷新/关窗）：交还运行标记，否则残留的标记会把自己挡 8 秒。
+    //
+    // **卸载时不再停跑批**（2026-12-03）：循环归 lib/import-runner.js 的单例所有。
+    // 站内切页只是卸载界面，解析要继续在后台跑；停不停只由「暂停」或循环自然结束决定。
+    // 因此这里也不 stopImportKeepAlive：保活音频要跟着单例继续播，标签页才不会被冻结。
+    mountedRef.current = true
     const release = () => releaseRunLock(job.id)
-    // 刷新/关页面时主动交还运行标记：否则残留的标记会把自己挡 8 秒
     window.addEventListener("pagehide", release)
     return () => {
-      stopRef.current = true
-      stopImportKeepAlive()
+      mountedRef.current = false
       window.removeEventListener("pagehide", release)
-      release()
     }
   }, [job.id])
 
@@ -171,17 +193,30 @@ export function ImportRun({
     return () => document.removeEventListener("visibilitychange", onVisible)
   }, [])
 
-  // 解析期间刷新/关闭页面给一次浏览器确认（在途那一批会白花钱）。
-  // 拦不住"浏览器休眠标签页"，但能拦住手滑的刷新与关窗。
+  // 单例是跑批状态的唯一权威：组件重挂（切页回来/两个页签共用同一个实例）时从这里恢复。
+  // 注意这里只同步"有没有在跑/是不是正在停"，具体阶段文本走 activeRunner.status。
+  const hadRunnerRef = useRef(false)
   useEffect(() => {
-    if (!running) return
-    const onBeforeUnload = (e) => {
-      e.preventDefault()
-      e.returnValue = ""
-    }
-    window.addEventListener("beforeunload", onBeforeUnload)
-    return () => window.removeEventListener("beforeunload", onBeforeUnload)
-  }, [running])
+    const r = getRunner(job.id)
+    // 从"有"变"没有" = 后台跑完了：补一次完整刷新，别让界面停在最后一次轮询的旧数字上。
+    // refresh 自带节流与合并，和收尾那次 onFinished 撞在一起也只会合并成一次查询。
+    if (hadRunnerRef.current && !r) progressRef.current?.()
+    hadRunnerRef.current = Boolean(r)
+    setRunning(Boolean(r))
+    setStopping(Boolean(r?.stopping))
+  }, [job.id, runnerSnap])
+
+  // 后台解析期间界面要自己追上进度：循环里的 setState 属于**发起那次运行的组件实例**，
+  // 切页回来后这个实例已经换了，只能定时向数据库要一次轻量进度（每页落库本身仍走 RPC 就地合并）。
+  useEffect(() => {
+    // runnerRef 有值 = 本实例就是发起循环的那个，进度由 RPC 回调就地合并，不用轮询。
+    // runnerRef 为空且有单例在跑 = 切页回来的新实例，只能定时拉一次。
+    if (!running || !getRunner(job.id) || runnerRef.current) return
+    const t = setInterval(() => progressRef.current?.(), 8000)
+    return () => clearInterval(t)
+  }, [running, job.id])
+
+  // 刷新/关闭页面的确认框由单例统一挂（见 lib/import-runner.js）：切到别的页面也仍然生效。
 
   async function runLane(laneId) {
     const supabase = createClient()
@@ -207,6 +242,7 @@ export function ImportRun({
       }
       rounds += 1
       setLaneState((s) => ({ ...s, [laneId]: "认领中" }))
+      setRunStatus({ status: "认领中" })
       const { data: claimed, error: claimErr } = await supabase.rpc("import_claim_pages", {
         p_job_id: job.id,
         // 一次认领一批 = 本批的模型并发度；写库仍是一条串行通道（见文件头 PER_CLAIM 的说明）
@@ -260,6 +296,7 @@ export function ImportRun({
         // 本地渲染：这一步最耗 CPU，也是"源文件不上传"的代价所在
         const t0 = Date.now()
         setLaneState((s) => ({ ...s, [laneId]: `渲染第 ${claimed.map((p) => p.page_no).join("/")} 页` }))
+        setRunStatus({ status: `渲染第 ${claimed.map((p) => p.page_no).join("/")} 页` })
         const payloads = []
         for (const p of claimed) {
           // 上一页的末尾由 buildPagePayload 按页号现取（文字片段或底部截图），
@@ -287,6 +324,7 @@ export function ImportRun({
           0
         )
         setLaneState((s) => ({ ...s, [laneId]: `解析第 ${claimed.map((p) => p.page_no).join("/")} 页` }))
+        setRunStatus({ status: `解析第 ${claimed.map((p) => p.page_no).join("/")} 页` })
         const res = await parseAndSavePages({
           jobId: job.id,
           // 租约跟着每页的素材走（见上面 payload.lease_token），这里不再传"本批的 token"
@@ -301,8 +339,17 @@ export function ImportRun({
             answerKey: answerKeyRef.current,
           },
           // 每页落库就把服务端回传的进度并进本地状态（不查库）——先跑完的那页立刻变绿
-          onPageSaved: (saved) =>
-            onProgressPatch?.({ pages: saved?.page ? [saved.page] : [], job: saved?.job }),
+          onPageSaved: (saved) => {
+            onProgressPatch?.({ pages: saved?.page ? [saved.page] : [], job: saved?.job })
+            // 单例的完成数：后台解析时页面拿不到本实例的 setState，靠它显示进度
+            const r = getRunner(job.id)
+            if (r && saved?.saved) {
+              updateRunner(r, {
+                done: Number(r.done ?? 0) + 1,
+                status: `第 ${saved.page?.page_no ?? ""} 页已入库`,
+              })
+            }
+          },
         })
         const tDone = Date.now()
         setTiming({
@@ -397,7 +444,10 @@ export function ImportRun({
         buildPayload: (src, n, hint) =>
           buildPagePayload(src, n, hint?.hybrid ? "hybrid" : "auto", "high"),
         shouldStop: () => stopRef.current,
-        onPage: (p) => setAnswerPrep({ total: p.total, done: p.done, pageNo: p.pageNo, status: p.status }),
+        onPage: (p) => {
+          setAnswerPrep({ total: p.total, done: p.done, pageNo: p.pageNo, status: p.status })
+          setRunStatus({ status: `解析答案区 ${p.done}/${p.total}` })
+        },
         opts: {
           genAnalysis: job.gen_analysis,
           defaultDifficulty: job.default_difficulty,
@@ -460,6 +510,12 @@ export function ImportRun({
       toast.info("上一批还在解析或收尾，请等它结束再点（已解析的结果会照常落库）")
       return
     }
+    // 本页签已有同一个任务的循环在跑（典型：切到别的页面又回来，界面是新实例）。
+    // 单例在这里兜底，否则会双跑、双份模型费。
+    if (getRunner(job.id)) {
+      toast.info("这个任务正在本页签后台解析：切回「解析进度」即可查看实时状态")
+      return
+    }
     // 文件不在内存里 = 页面被浏览器重新加载过（休眠标签页/手动刷新）。
     // 直接把选文件的对话框打开，并说清楚已完成的页不会重跑。
     if (!hasFile) {
@@ -490,6 +546,24 @@ export function ImportRun({
     // **必须在任何 await 之前**：play() 需要这次点击的用户手势，否则被自动播放策略拒绝。
     // 静音音频让标签页在后台不被冻结/强节流，用户切走或最小化也能继续解析。
     startImportKeepAlive()
+    // 注册到本页签的单例：组件卸载（站内切页）后循环仍归它所有，回来时也靠它恢复界面。
+    const runner = registerRunner({
+      jobId: job.id,
+      title: job.title ?? "",
+      status: "准备中",
+      // 从当前页列表数，而不是 job.done_pages：后者是任务计数字段，
+      // 手动重置/并发刷新时可能落后一拍
+      done: pages.filter((p) => p.status === "done").length,
+      total: Number(job.total_pages ?? 0),
+      stopping: false,
+      startedAt: Date.now(),
+      // 「暂停」：只不再认领新页，在途那一批跑完并落库（花掉的钱不该白费）
+      requestStop: () => {
+        stopRef.current = true
+        updateRunner(runner, { stopping: true, status: "正在停下（本批跑完就停）" })
+      },
+    })
+    runnerRef.current = runner
     // 心跳：让其他标签页知道这里在跑（15 秒没心跳就视为已停止）
     const beat = setInterval(() => {
       acquireRunLock(job.id)
@@ -505,21 +579,33 @@ export function ImportRun({
       await runLane(0)
     } finally {
       clearInterval(beat)
-      stopImportKeepAlive()
       releaseRunLock(job.id)
+      unregisterRunner(runner)
+      runnerRef.current = null
+      // 同一标签页里可能还有别的任务在跑：全结束才停保活音频，否则会把另一个循环
+      // 暴露在标签页冻结之下（保活是模块级共享的一份音频）
+      if (listRunners().length === 0) stopImportKeepAlive()
       // **running 只在循环真正退出后才置 false**：提前放开会让开始按钮在收尾期间
       // 可点，而 start() 又因 startedRef 还在而拒绝——那一下就是"点了没反应"。
       setRunning(false)
       setStopping(false)
       startedRef.current = false
-      // 收尾拉一次完整的（含题列表）——中途每页只刷轻量的那部分
-      await onFinished?.()
+      // 收尾拉一次完整的（含题列表）——中途每页只刷轻量的那部分。
+      // 组件已卸载（用户切到了别的页面）时跳过：这个回调属于旧实例，刷新了也看不见。
+      if (mountedRef.current) await onFinished?.()
+      else toast.info("AI 解析已结束：回到「AI 智能解析」查看结果")
     }
   }
 
   function stop() {
-    // 只是"不再认领新页"：正在解析的那一批会跑完并落库（花掉的钱不该白费）。
-    // 界面保持 running，另用 stopping 显示"正在停下"，等循环退出后才放出开始按钮。
+    // 只不再认领新页；在途那一批跑完并落库（花掉的钱不该白费）。
+    // 循环可能属于**上一个组件实例**（切页回来后再点暂停），所以必须走单例，
+    // 不能直接改本实例的 stopRef。
+    const r = getRunner(job.id)
+    if (r) {
+      r.requestStop()
+      return
+    }
     stopRef.current = true
     setStopping(true)
   }
@@ -587,7 +673,8 @@ export function ImportRun({
         </Button>
         <span className="text-xs text-muted-foreground">
           已完成 {job.done_pages}/{job.total_pages} 页 · 失败 {job.failed_pages} · 抽到题 {job.item_count}
-          {running && ` · ${Object.values(laneState).join(" / ")}`}
+          {/* 切页回来后本实例没有 laneState，显示单例里的阶段文本 */}
+          {running && ` · ${Object.values(laneState).join(" / ") || activeRunner?.status || ""}`}
         </span>
         {timing && (
           <span className="text-xs text-muted-foreground/80" title="本地准备=浏览器渲染并编码这一页的素材；请求=上传素材给 DeepSeek + 模型生成 + 落库">
@@ -600,8 +687,9 @@ export function ImportRun({
       {/* 跑批是浏览器里的循环（源文件不上传），所以用静音音频保活，让标签页在后台不被
           冻结/强节流。提前说清楚能做什么、什么情况仍会中断，比事后让人以为"卡死了"强。 */}
       <p className="text-xs text-muted-foreground/80">
-        解析在本标签页里进行。开始后会自动播放一段无声音频保活，切走标签页或最小化窗口也会继续解析，
-        可以放心去做别的事。只有关闭浏览器、系统休眠或浏览器内存不足丢弃页面才会中断——
+        解析在本标签页里进行。开始后会自动播放一段无声音频保活，切走标签页、最小化窗口，
+        或在站内切到别的页面（题库、组卷等）都会继续解析，页面右下角会显示「AI 解析中」。
+        只有关闭浏览器、刷新页面、系统休眠或浏览器内存不足丢弃页面才会中断——
         回来点「继续解析」即可（文件被清掉时先「重新选择文件」），已解析的页不会重跑。
       </p>
 
@@ -636,7 +724,9 @@ export function ImportRun({
         </div>
       )}
 
-      {!hasFile && (
+      {/* 后台还在跑的时候「文件不在内存里」是误导：循环用的是它启动时抓住的那份 File，
+          切页回来当然看不见——只有循环真的结束了才提示重新选择 */}
+      {!hasFile && !activeRunner && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
           <AlertTriangleIcon className="size-4 shrink-0" />
           <span>文件不在内存里了（刷新过页面）。重新选择同一个文件即可从断点继续，已解析的页不会重跑。</span>
