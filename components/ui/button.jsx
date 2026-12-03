@@ -2,7 +2,8 @@
 
 // 所有按钮的公共入口。除了样式，这里还兜一层**单飞**（single-flight）：
 //   · onClick 返回 Promise（异步保存/提交/发送）→ 完成前禁用，挡住连点；
-//   · type="submit" 且没有异步返回值 → 按住 600ms，挡住双击提交。
+//   · type="submit" 且没有异步返回值 → 600ms 内忽略后续点击，挡住双击提交。
+//     注意这只拦「后续点击」，不能把按钮置成 disabled（会取消表单默认提交）。
 // 同步的本地按钮（翻页、加减、格式化）不加延时——那是要能连点的。
 // 不用全局 300ms 节流：那会把「上一页/下一页」这类正常连点一起吃掉。
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -83,10 +84,13 @@ function Button({
         Promise.resolve(result).then(release, release)
         return
       }
-      // 表单提交：即使没有 onClick，也按住 600ms 挡住双击
+      // 表单提交：600ms 内挡掉后续点击。⚠ 这里**只能**用 ref 挡，
+      // 绝不能同步 setLocked(true)：React 对受信任事件会在事件派发后、浏览器
+      // 执行表单默认提交动作之前刷新状态，按钮一旦变成 disabled，浏览器就
+      // 取消提交 —— 表现是「点登录没有任何反应」（2026-12-03 线上事故）。
+      // el.click() 是非受信任事件，React 不会同步刷新，所以自动化测试测不出来。
       if (type === "submit") {
         lockedRef.current = true
-        setLocked(true)
         timerRef.current = setTimeout(release, 600)
       }
     },
