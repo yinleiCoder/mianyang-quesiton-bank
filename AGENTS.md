@@ -619,4 +619,12 @@ AI 智能解析的任务**绑定创建它的老师**，不同老师完全隔离�
 - `NotificationService.showTest()` 现在先申请 Android 13+ 运行时权限、查应用级开关与
   「学习提醒」渠道，返回 `TestReminderResult`；页面按 `permissionDenied` / `channelDisabled` /
   `failed` 给具体指引，不再一律谎报「已发送，请检查权限」。
+- **系统时区是固定偏移时，测试提醒必定失败**（2026-12-03 真机复现）：Android 的
+  `ZoneId.systemDefault().id` 可能是 `GMT+08:00` 这类名字，而 tz 数据库里没有它，
+  `tz.getLocation()` 抛 `LocationNotFoundException`，被 `showTest` 的 catch 吞成
+  `failed`。现在 `initialize()` 走 `resolveLocalLocation()`：IANA 原名 → 固定偏移解析 →
+  东八区兜底（回归测试在 `test/state/reminder_store_test.dart` 的「固定偏移时区」组）。
+  **别再改回直接 `tz.getLocation(info.identifier)`**。
+- 异常别再静默吞掉：`showTest` 的 catch 会用 `debugPrint` 打出异常与堆栈，
+  页面只有一句「发送失败」，日志是唯一线索。
 - OEM 的后台限制/免打扰仍可能拦通知，页面提示里已写明。
