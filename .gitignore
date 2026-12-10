@@ -53,3 +53,6 @@ mianyang_quiz/*
 
 # 造字体子集时的中间产物（原字体 10MB，产物已入库；重建步骤见 scripts/build-cjk-subset.mjs）
 /scripts/.fontwork/
+
+# 比赛资料与项目文档不入库（本地保留）
+/docs/
