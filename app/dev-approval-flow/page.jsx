@@ -13,12 +13,23 @@ const CASES = [
   {
     name: "卡在教研组长（岗位池里有两位专家，等待认领）",
     steps: [
-      { id: "submit", label: "教师提交", state: "done", by: "王秀兰", at: "2026-10-07T09:12:00+08:00" },
+      {
+        id: "submit",
+        label: "教师提交",
+        state: "done",
+        by: "王秀兰",
+        byContact: "138 0013 8000",
+        at: "2026-10-07T09:12:00+08:00",
+      },
       {
         id: "group",
         label: "教研组长审核",
         state: "current",
         assigned: "李建国、张敏",
+        assignedPeople: [
+          { name: "李建国", contact: "li.jianguo@school.edu.cn" },
+          { name: "张敏", contact: "138 0013 8000" },
+        ],
         comment: undefined,
       },
       { id: "city", label: "市级专家审核", state: "" },
@@ -28,12 +39,20 @@ const CASES = [
   {
     name: "被市级专家退回（带意见）",
     steps: [
-      { id: "submit", label: "教师提交", state: "done", by: "王秀兰", at: "2026-10-06T15:40:00+08:00" },
+      {
+        id: "submit",
+        label: "教师提交",
+        state: "done",
+        by: "王秀兰",
+        byContact: "138 0013 8000",
+        at: "2026-10-06T15:40:00+08:00",
+      },
       {
         id: "group",
         label: "教研组长审核",
         state: "done",
         by: "李建国",
+        byContact: "li.jianguo@school.edu.cn",
         at: "2026-10-06T17:05:00+08:00",
         comment: "题干表述清楚，同意上报。",
       },
@@ -42,6 +61,7 @@ const CASES = [
         label: "市级专家审核",
         state: "halted",
         by: "陈志远",
+        byContact: "chenzy@example.com",
         at: "2026-10-07T10:22:00+08:00",
         comment: "选项 C 的答案有争议，请核对教材第 42 页后重新提交。",
       },
@@ -67,8 +87,22 @@ const CASES = [
   {
     name: "下线申请（另一条链）",
     steps: [
-      { id: "apply", label: "发起申请", state: "done", by: "王秀兰", at: "2026-10-08T08:00:00+08:00" },
-      { id: "review", label: "教研组长审核", state: "current", assigned: "李建国", comment: undefined },
+      {
+        id: "apply",
+        label: "发起申请",
+        state: "done",
+        by: "王秀兰",
+        byContact: "138 0013 8000",
+        at: "2026-10-08T08:00:00+08:00",
+      },
+      {
+        id: "review",
+        label: "教研组长审核",
+        state: "current",
+        assigned: "李建国",
+        assignedPeople: [{ name: "李建国", contact: "li.jianguo@school.edu.cn" }],
+        comment: undefined,
+      },
       { id: "effect", label: "题目下线", state: "" },
     ],
   },

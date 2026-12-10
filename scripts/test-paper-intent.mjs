@@ -235,4 +235,51 @@ ok("clarify 为“无”时视为空", () => {
   assert.equal(result.intent.clarify, "")
 })
 
+ok("messages：allowed_nodes 含试卷节点的全部后代，current_scope 单独给", () => {
+  const messages = buildPaperIntentMessages({
+    text: "出一份 Access 关于 SQL 的题",
+    node: { id: "n1", name: "计算机类" },
+    scopeNode: { id: "n2", name: "Access 数据库" },
+    nodes: [
+      { id: "n1", name: "计算机类", parent_id: null, kind: "category", scope: "vocational" },
+      { id: "n2", name: "Access 数据库", parent_id: "n1", kind: "course", scope: "vocational" },
+      { id: "n3", name: "语文", parent_id: null, kind: "discipline", scope: "common" },
+    ],
+    tags: allowedTags,
+  })
+  const payload = JSON.parse(messages[1].content.split("\n").slice(1).join("\n"))
+  assert.deepEqual(
+    payload.allowed_nodes.map((n) => n.id).sort(),
+    ["n1", "n2"]
+  )
+  assert.equal(payload.current_node.id, "n1")
+  assert.equal(payload.current_scope.id, "n2")
+})
+
+ok("后代节点可作为组卷范围", () => {
+  const result = validatePaperIntent(valid({ node_id: "n2" }), {
+    ...options,
+    allowedNodeIds: ["n1", "n2"],
+  })
+  assert.equal(result.ok, true)
+  assert.equal(result.intent.node_id, "n2")
+})
+
+ok("topic_keywords：去重、限长、最多 3 个", () => {
+  const result = validatePaperIntent(
+    valid({
+      topic_keywords: ["SQL", "SQL", "A".repeat(31), "Access", "局域网", "第九个"],
+    }),
+    options
+  )
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.intent.topic_keywords, ["SQL", "Access", "局域网"])
+})
+
+ok("提示词要求名字对不上时 clarify、不准凑数", () => {
+  assert.ok(SYSTEM_PROMPT.includes("绝不能用相近的题凑数"))
+  assert.ok(SYSTEM_PROMPT.includes("topic_keywords"))
+  assert.ok(SYSTEM_PROMPT.includes("选最窄且能覆盖要求的节点"))
+})
+
 console.log(`\n${passed} 项通过`)

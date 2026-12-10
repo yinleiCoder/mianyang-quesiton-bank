@@ -311,7 +311,7 @@ export function ProfileEditor({ userId, email, phone, roles, initial, schools })
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              角色由管理员分配，不能自行修改；教研组长 / 市级专家属于科目节点任命，不在此显示。
+              角色由管理员分配，不能自行修改；教研组长 / 市级专家来自科目节点任命（具体科目见管理台任命列表）。
             </p>
           </div>
 

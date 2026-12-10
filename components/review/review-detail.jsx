@@ -29,6 +29,10 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Loader2Icon, Undo2Icon } from "lucide-react"
 
+// 人名 + 联系方式：审批人/作者要能看见涉及的人怎么联系（2026-12-10 用户要求）。
+// contact 已由服务端用 displayIdentifier 折算成手机号或邮箱（合成邮箱不会露出来）。
+const personText = (p) => (p.contact ? `${p.name}（${p.contact}）` : p.name)
+
 export function ReviewDetail({ data }) {
   const router = useRouter()
   const a = data.approval
@@ -113,11 +117,19 @@ export function ReviewDetail({ data }) {
         chain,
         version: v,
         creatorName: data.question.creatorName,
+        creatorContact: data.question.creatorContact,
         stage: a.stage,
         state: a.state,
         assignedLabel,
+        assignedPeople: a.assignedPeople,
       })
-    : requestFlowSteps({ approval: a, creatorName: data.question.creatorName, assignedLabel })
+    : requestFlowSteps({
+        approval: a,
+        creatorName: data.question.creatorName,
+        creatorContact: data.question.creatorContact,
+        assignedLabel,
+        assignedPeople: a.assignedPeople,
+      })
 
   // 作者视角：内容任务仍在审、且当前版本是待审状态 → 允许直接撤回。
   // 判据与 retract_question 一致（自己的 + pending_group/pending_city）。
@@ -292,14 +304,21 @@ export function ReviewDetail({ data }) {
                     <span className="text-muted-foreground">
                       {t.kind !== "content" ? `（${t.kind === "offline" ? "下线申请" : "恢复申请"}）` : ""}
                     </span>
+                    {/* 待处理行显示处理人的联系方式；没有联系方式数据时退回只列姓名
+                        （已注销账号查不到档案，assignedNames 会把它滤掉） */}
                     {t.assignedNames.length > 0 && !t.decidedBy && (
                       <span className="text-muted-foreground">
-                        待处理 · {t.assignedNames.join("、")} {fmtDateTime24(t.createdAt)}
+                        待处理 ·{" "}
+                        {(t.assignedPeople ?? []).length > 0
+                          ? t.assignedPeople.map(personText).join("、")
+                          : t.assignedNames.join("、")}{" "}
+                        {fmtDateTime24(t.createdAt)}
                       </span>
                     )}
                     {t.decidedByName && (
                       <span className="text-muted-foreground">
-                        {t.state === "approved" ? "通过" : t.state === "returned" ? "退回" : "取消"} · {t.decidedByName}{" "}
+                        {t.state === "approved" ? "通过" : t.state === "returned" ? "退回" : "取消"} · {t.decidedByName}
+                        {t.decidedByContact ? `（${t.decidedByContact}）` : ""}{" "}
                         {fmtDateTime24(t.decidedAt)}
                       </span>
                     )}

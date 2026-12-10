@@ -40,6 +40,7 @@ const PARSED = {
     node_id: "n1",
     target_score: 90,
     exclude_recent_days: 30,
+    topic_keywords: ["一元二次方程"],
     requested_tag_ids: ["t1", "t2"],
     sections: [
       {

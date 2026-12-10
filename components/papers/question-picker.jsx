@@ -4,11 +4,12 @@
 //
 // 取数走浏览器端 PostgREST，与 /bank 列表同一个口径（RLS 兜底，这里也显式过滤）。
 // 不带服务端 RPC：筛选是高频交互，每次打一次 RPC 往返不如让 PostgREST 直接出。
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useDraggable } from "@dnd-kit/core"
 import { createClient } from "@/lib/supabase/client"
 import { contentSummary, qtypeLabel, qtypeShortLabel, difficultyLabel, QTYPES, DIFFICULTIES } from "@/lib/question-model"
 import { indexNodes, isPaperNode, subtreeIdsOf } from "@/lib/subject-nodes"
+import { TAG_FULL_COLUMNS, tagIndex, tagsInScope } from "@/lib/tag-tree"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -73,6 +74,8 @@ export function QuestionPicker({
   nodes,
   // 卷子挂哪个科目就默认筛哪个（专业大类/专业卷 → 其下全部课程的题），教师仍可切回"全部科目"
   defaultNodeId = "",
+  paperKind = "formal",
+  userId = null,
   targetSections,
   targetSectionKey,
   onTargetSectionChange,
@@ -84,6 +87,8 @@ export function QuestionPicker({
   const [qtype, setQtype] = useState("")
   const [diff, setDiff] = useState("")
   const [node, setNode] = useState(defaultNodeId)
+  const [tag, setTag] = useState("")
+  const [allTags, setAllTags] = useState([])
   const [rows, setRows] = useState([])
   const [count, setCount] = useState(0)
   const [page, setPage] = useState(1)
@@ -94,6 +99,31 @@ export function QuestionPicker({
   const { byId: nodeMap } = indexNodes(nodes)
   // 筛选候选含专业大类/专业：选中即含其下所有课程的题（subtreeIdsOf 是子树口径）
   const nodeOptions = nodes.filter((n) => isPaperNode(n.kind))
+  const isTrial = paperKind === "trial"
+
+  // 知识点标签：只加载一次，按当前节点收口（题目仍可挂在任意层级）
+  useEffect(() => {
+    supabase
+      .from("tags")
+      .select(TAG_FULL_COLUMNS)
+      .order("name")
+      .then(({ data, error }) => {
+        if (!error) setAllTags(data ?? [])
+      })
+  }, [supabase])
+
+  const tagOptions = useMemo(() => {
+    const { pathOf } = tagIndex(allTags)
+    return tagsInScope(allTags, node, nodes)
+      .map((t) => ({ id: t.id, label: pathOf(t.id) || t.name }))
+      .sort((a, b) => a.label.localeCompare(b.label, "zh-Hans-CN"))
+  }, [allTags, node, nodes])
+
+  // 换了科目后，原来选的知识点可能已经不在范围内
+  useEffect(() => {
+    if (!tag) return
+    if (!tagsInScope(allTags, node, nodes).some((t) => t.id === tag)) setTag("")
+  }, [node, allTags, nodes, tag])
 
   const load = useCallback(
     async (pageNo) => {
@@ -105,19 +135,30 @@ export function QuestionPicker({
         setLoading(false)
         return
       }
+      // 只有真按知识点筛时才用 !inner——无条件 inner join 会把没有标签的版本整行排除
+      const tagEmbed = tag ? "version_tags!inner(tag_id)" : "version_tags(tag_id)"
       let b = supabase
         .from("question_versions")
         .select(
-          "id, question_id, qtype, difficulty, content, published_at, question:questions!question_versions_question_id_fkey!inner(course_node_id, state)",
+          `id, question_id, qtype, difficulty, content, published_at, created_by, status, ${tagEmbed}, question:questions!question_versions_question_id_fkey!inner(course_node_id, state)`,
           { count: "exact" }
         )
-        .eq("status", "published")
+      if (isTrial && userId) {
+        // 试考卷：已入库题 + 作者本人的 draft/returned 草稿（别人的草稿由 RLS 挡）
+        b = b.or(
+          `status.eq.published,and(created_by.eq.${userId},status.in.(draft,returned))`
+        )
+      } else {
+        b = b.eq("status", "published")
+      }
+      b = b
         .eq("question.state", "live")
-        .order("published_at", { ascending: false })
+        .order("published_at", { ascending: false, nullsFirst: false })
       if (qtype) b = b.eq("qtype", qtype)
       if (diff) b = b.eq("difficulty", Number(diff))
       if (kw.trim()) b = b.ilike("search_text", `%${escapeLike(kw.trim())}%`)
       if (subtree) b = b.in("question.course_node_id", subtree)
+      if (tag) b = b.eq("version_tags.tag_id", tag)
       const res = await b.range((pageNo - 1) * PAGE_SIZE, pageNo * PAGE_SIZE - 1)
       setLoading(false)
       if (res.error) {
@@ -128,7 +169,7 @@ export function QuestionPicker({
       setRows(res.data ?? [])
       setCount(res.count ?? 0)
     },
-    [supabase, kw, qtype, diff, node, nodes, nodeMap]
+    [supabase, kw, qtype, diff, node, nodes, nodeMap, tag, isTrial, userId]
   )
 
   useEffect(() => {
@@ -189,6 +230,20 @@ export function QuestionPicker({
           {nodeOptions.map((n) => (
             <option key={n.id} value={n.id}>
               {nodeMap.get(n.id)?.path ?? n.name}
+            </option>
+          ))}
+        </select>
+        {/* 知识点只是组卷期的筛选，不写进卷面（用户口径：不落库） */}
+        <select
+          value={tag}
+          onChange={(e) => setTag(e.target.value)}
+          className="h-8 w-full rounded-md border bg-transparent px-2 text-sm"
+          title="按知识点筛选（只影响本栏候选，不写进卷面）"
+        >
+          <option value="">全部知识点</option>
+          {tagOptions.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.label}
             </option>
           ))}
         </select>

@@ -7,15 +7,18 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
+import { indexNodes } from "@/lib/subject-nodes"
+import { SubjectCascadeFields } from "@/components/subject-cascade-fields"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
-export function NewPaperForm({ nodes }) {
+export function NewPaperForm({ nodes, initialKind = "formal" }) {
   const router = useRouter()
   const supabase = createClient()
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState({
+    kind: initialKind === "trial" ? "trial" : "formal",
     course_node_id: "",
     title: "",
     exam_name: "",
@@ -25,6 +28,10 @@ export function NewPaperForm({ nodes }) {
   })
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  const nodePath = form.course_node_id
+    ? indexNodes(nodes).pathOf(form.course_node_id)
+    : ""
+  const isTrial = form.kind === "trial"
 
   async function submit(e) {
     e.preventDefault()
@@ -40,6 +47,7 @@ export function NewPaperForm({ nodes }) {
     const { data: versionId, error } = await supabase.rpc("create_paper_draft", {
       p_course_node: form.course_node_id,
       p_meta: {
+        kind: form.kind,
         title: form.title.trim(),
         exam_name: form.exam_name.trim(),
         subject_label: form.subject_label.trim(),
@@ -52,30 +60,57 @@ export function NewPaperForm({ nodes }) {
       toast.error(error.message)
       return
     }
-    toast.success("试卷已创建，开始挑题吧")
+    toast.success(isTrial ? "试考卷已创建，开始挑题吧" : "试卷已创建，开始挑题吧")
     router.push(`/papers/edit/${versionId}`)
   }
 
   return (
-    <form onSubmit={submit} className="max-w-xl space-y-4">
+    <form onSubmit={submit} className="max-w-2xl space-y-5">
       <div>
-        <Label htmlFor="paper-node">科目</Label>
-        <select
-          id="paper-node"
-          value={form.course_node_id}
-          onChange={set("course_node_id")}
-          className="mt-1 h-9 w-full rounded-md border bg-transparent px-3 text-sm"
-        >
-          <option value="">请选择（决定审核走哪个教研组长与市级专家）</option>
-          {nodes.map((n) => (
-            <option key={n.id} value={n.id}>
-              {n.path ?? n.name}
-            </option>
+        <Label>试卷类型</Label>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {[
+            { value: "formal", label: "正式试卷", hint: "提交后走教研组长 → 市级专家两级审核" },
+            { value: "trial", label: "试考卷", hint: "不走审核，发布后全市学生可见" },
+          ].map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => setForm((f) => ({ ...f, kind: option.value }))}
+              className={`rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                form.kind === option.value
+                  ? "border-primary bg-primary/5 text-foreground"
+                  : "border-input text-muted-foreground hover:bg-accent"
+              }`}
+            >
+              <span className="block font-medium">{option.label}</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">{option.hint}</span>
+            </button>
           ))}
-        </select>
+        </div>
+        {isTrial && (
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            试考卷由你直接发布，不送两级审核。可以引用已入库的题，也可以引用
+            <span className="font-medium text-foreground">你自己的题目草稿</span>
+            （别人的草稿与在审中的题不行）。
+          </p>
+        )}
+      </div>
+
+      <div>
+        <Label>科目 / 专业 / 课程</Label>
+        <div className="mt-1">
+          <SubjectCascadeFields
+            nodes={nodes}
+            value={form.course_node_id}
+            placeholder="请选择"
+            onChange={(nodeId) => setForm((f) => ({ ...f, course_node_id: nodeId }))}
+          />
+        </div>
         <p className="mt-1 text-xs text-muted-foreground">
+          {nodePath ? `已选：${nodePath}。` : ""}
           可挂公共学科、专业大类、专业或课程；挂专业大类/专业时，卷子收纳其下各课程的题。
-          审核人（教研组长 / 市级专家）按这个节点自动指派。
+          {isTrial ? "试考卷不指派审核人。" : "审核人（教研组长 / 市级专家）按这个节点自动指派。"}
         </p>
       </div>
 
@@ -86,7 +121,7 @@ export function NewPaperForm({ nodes }) {
           value={form.title}
           onChange={set("title")}
           className="mt-1"
-          placeholder="如：计算机类模拟卷（一）"
+          placeholder={isTrial ? "如：Access 数据库随堂小测" : "如：计算机类模拟卷（一）"}
         />
       </div>
 
@@ -98,7 +133,7 @@ export function NewPaperForm({ nodes }) {
             value={form.exam_name}
             onChange={set("exam_name")}
             className="mt-1"
-            placeholder="四川省2024年高职教育单招"
+            placeholder="可留空"
           />
         </div>
         <div>
@@ -135,12 +170,12 @@ export function NewPaperForm({ nodes }) {
             className="mt-1"
             placeholder="可留空，之后在编辑器里填"
           />
-          <p className="mt-1 text-xs text-muted-foreground">提交时会校验卷面合计是否等于它。</p>
+          <p className="mt-1 text-xs text-muted-foreground">提交/发布时会校验卷面合计是否等于它。</p>
         </div>
       </div>
 
       <Button type="submit" disabled={busy}>
-        {busy ? "创建中…" : "创建并开始组卷"}
+        {busy ? "创建中…" : isTrial ? "创建试考卷并开始组卷" : "创建并开始组卷"}
       </Button>
     </form>
   )

@@ -32,10 +32,10 @@ const workingKind = (r) => r.working?.status ?? r.displayState
 
 // 可提交审核：草稿或被退回。行内「提交审核」按钮与「一键提交审核」共用这一判据，
 // 否则批量会把行内按钮根本不让点的题（节点冻结）也送去被 RPC 拒。
-const isSubmittable = (r) => {
-  const kind = workingKind(r)
-  return kind === "draft" || kind === "returned"
-}
+// ⚠ 必须同时有真实的在流版本 id：没有版本数据的行会被 questionDisplayState 回退成
+// "draft"，把它算进 submittable 就会出现「按钮显示 N 道、点下去 ids 全是 undefined」
+// （2026-12-10 的 1000 行截断事故）。
+const isSubmittable = (r) => Boolean(r.working?.id) && (r.working.status === "draft" || r.working.status === "returned")
 const canSubmit = (r) => isSubmittable(r) && !r.nodeFrozen
 
 const CONFIRM_TEXT = {

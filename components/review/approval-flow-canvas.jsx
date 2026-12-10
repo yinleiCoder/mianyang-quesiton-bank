@@ -83,7 +83,32 @@ function FlowNode({ data }) {
           </p>
         )}
         {data.by && <p className="truncate text-muted-foreground">{data.by}</p>}
-        {data.assigned && !data.by && <p className="truncate text-muted-foreground">处理人：{data.assigned}</p>}
+        {/* 涉及人员的联系方式（邮箱或手机号）：审批人/作者要能直接看到该怎么联系对方
+            （2026-12-10 用户要求）。单独占一行，长邮箱也有完整的 208px 可用宽度 */}
+        {data.byContact && (
+          <p className="truncate text-muted-foreground/80" title={`联系方式：${data.byContact}`}>
+            {data.byContact}
+          </p>
+        )}
+        {!data.by && data.assignedPeople?.length > 0 && (
+          <div className="space-y-0.5">
+            {data.assignedPeople.map((p, i) => (
+              <div key={`${p.name}-${i}`} className="min-w-0">
+                <p className="truncate text-muted-foreground" title={`处理人：${p.name}`}>
+                  处理人：{p.name}
+                </p>
+                {p.contact && (
+                  <p className="truncate text-muted-foreground/80" title={`联系方式：${p.contact}`}>
+                    {p.contact}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {!data.by && !(data.assignedPeople?.length > 0) && data.assigned && (
+          <p className="truncate text-muted-foreground">处理人：{data.assigned}</p>
+        )}
         {data.at && <p className="text-muted-foreground tabular-nums">{fmtDateTime24(data.at)}</p>}
         {data.comment && (
           <p className="line-clamp-2 text-muted-foreground" title={data.comment}>

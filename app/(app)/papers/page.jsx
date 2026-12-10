@@ -40,7 +40,8 @@ const canDeletePaper = (p, ctx) =>
 
 export default async function PapersPage({ searchParams }) {
   const sp = (await searchParams) ?? {}
-  const tab = sp.tab === "mine" ? "mine" : sp.tab === "assigned" ? "assigned" : "all"
+  const tab =
+    sp.tab === "mine" ? "mine" : sp.tab === "assigned" ? "assigned" : sp.tab === "trial" ? "trial" : "all"
   const kw = typeof sp.kw === "string" ? sp.kw : ""
   const node = typeof sp.node === "string" ? sp.node : ""
   const page = Math.max(1, Number(sp.page) || 1)
@@ -55,7 +56,13 @@ export default async function PapersPage({ searchParams }) {
       ? Promise.resolve({ papers: [], total: 0 })
       : tab === "mine"
         ? loadMyPapers(supabase, { limit: 100, offset: 0 })
-        : loadPaperLibrary(supabase, { node: node || null, kw: kw || null, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+        : loadPaperLibrary(supabase, {
+            node: node || null,
+            kw: kw || null,
+            kind: tab === "trial" ? "trial" : "formal",
+            limit: PAGE_SIZE,
+            offset: (page - 1) * PAGE_SIZE,
+          }),
     tab === "assigned" ? loadMyAssignments(supabase, { limit: 100 }) : Promise.resolve({ rows: [], total: 0 }),
     // 页签上标条数：角标把人引到这一页，页签再告诉他去哪 —— 少一次「点进去发现没有」。
     // 计数失败退回 0（与侧栏角标同一口径：装饰性信息不阻断页面）
@@ -80,11 +87,18 @@ export default async function PapersPage({ searchParams }) {
       <PageHeader
         title="组卷库"
         description={
-          <>
-            从题库挑选已入库的题目组成标准考试卷，设定每空分值、总分与考试时长，经{" "}
-            <span className="font-medium text-foreground">教研组长 → 市级专家 → 入库</span>{" "}
-            后全市共享，可查看与打印。
-          </>
+          tab === "trial" ? (
+            <>
+              教师自己发布的试考小卷，不走两级审核，发布后全市学生可在客户端「试考库」参加。
+              可以引用已入库的题，也可以引用作者本人的题目草稿。
+            </>
+          ) : (
+            <>
+              从题库挑选已入库的题目组成标准考试卷，设定每空分值、总分与考试时长，经{" "}
+              <span className="font-medium text-foreground">教研组长 → 市级专家 → 入库</span>{" "}
+              后全市共享，可查看与打印。
+            </>
+          )
         }
       />
 
@@ -95,6 +109,12 @@ export default async function PapersPage({ searchParams }) {
             className={`rounded-md px-3 py-1.5 ${tab === "all" ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground"}`}
           >
             全部试卷
+          </Link>
+          <Link
+            href={qs({ tab: "trial", page: "" })}
+            className={`rounded-md px-3 py-1.5 ${tab === "trial" ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            试考卷
           </Link>
           {ctx.isTeacher && (
             <Link
@@ -114,15 +134,20 @@ export default async function PapersPage({ searchParams }) {
           )}
         </div>
         {ctx.isTeacher && (
-          <Button nativeButton={false} render={<Link href="/papers/new" />}>
-            <PlusIcon className="size-4" /> 新建试卷
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button nativeButton={false} render={<Link href="/papers/new?kind=trial" />} variant="outline">
+              <PlusIcon className="size-4" /> 新建试考卷
+            </Button>
+            <Button nativeButton={false} render={<Link href="/papers/new" />}>
+              <PlusIcon className="size-4" /> 新建试卷
+            </Button>
+          </div>
         )}
       </div>
 
-      {tab === "all" && (
+      {(tab === "all" || tab === "trial") && (
         <form className="flex flex-wrap items-center gap-2" action="/papers">
-          <input type="hidden" name="tab" value="all" />
+          <input type="hidden" name="tab" value={tab === "trial" ? "trial" : "all"} />
           <div className="relative min-w-56 flex-1">
             <SearchIcon className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input name="kw" defaultValue={kw} placeholder="搜索试卷标题或考试名称" className="pl-8" />
@@ -191,11 +216,19 @@ export default async function PapersPage({ searchParams }) {
         <EmptyState
           icon={FileStackIcon}
           illustration={<PandaIllustration name="thoughtful" className="size-28" />}
-          title={tab === "mine" ? "你还没有创建过试卷" : "组卷库里还没有试卷"}
+          title={
+            tab === "mine"
+              ? "你还没有创建过试卷"
+              : tab === "trial"
+                ? "还没有试考卷"
+                : "组卷库里还没有试卷"
+          }
           description={
             tab === "mine"
               ? "点「新建试卷」挑题组卷，提交后经两级审核即可入库。"
-              : "换个筛选条件试试，或自己组一套卷子。"
+              : tab === "trial"
+                ? "试考卷由教师直接发布、不走审核；点「新建试考卷」建一份小卷，发布后全市学生就能在客户端「试考库」看到。"
+                : "换个筛选条件试试，或自己组一套卷子。"
           }
         />
       ) : (
@@ -213,7 +246,7 @@ export default async function PapersPage({ searchParams }) {
         </div>
       )}
 
-      {tab === "all" && pages > 1 && (
+      {(tab === "all" || tab === "trial") && pages > 1 && (
         <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
           <Button variant="outline" size="sm" disabled={page <= 1} nativeButton={false} render={<Link href={qs({ page: String(page - 1) })} />}>
             上一页

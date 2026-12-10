@@ -9,7 +9,7 @@ import { BarChart3Icon, MonitorPlayIcon, TrophyIcon } from "lucide-react"
 // **权限不在这些按钮上**：能不能看某个班的榜、能不能看试题分析（学生要已出分）、
 // 能不能讲评（要教师），都由 SQL 与页面自己的角色闸决定；这里只是不给一个点了会被拒的入口
 // （与「阅卷」同一个做法）。讲评模式额外只给教师看：它是投屏给全班用的。
-export function PaperInsightLinks({ paperId, published, canLecture }) {
+export function PaperInsightLinks({ paperId, published, kind = "formal", canLecture }) {
   if (!published) return null
   return (
     <>
@@ -20,13 +20,16 @@ export function PaperInsightLinks({ paperId, published, canLecture }) {
       >
         <TrophyIcon className="size-4" /> 成绩排行
       </Button>
-      <Button
-        variant="outline"
-        nativeButton={false}
-        render={<Link href={`/papers/${paperId}/board?tab=questions`} />}
-      >
-        <BarChart3Icon className="size-4" /> 试题分析
-      </Button>
+      {/* 试考卷没有官方成绩（is_official 恒为 false），逐题分析只会是空表，不给入口 */}
+      {kind !== "trial" && (
+        <Button
+          variant="outline"
+          nativeButton={false}
+          render={<Link href={`/papers/${paperId}/board?tab=questions`} />}
+        >
+          <BarChart3Icon className="size-4" /> 试题分析
+        </Button>
+      )}
       {canLecture && (
         <Button
           variant="outline"

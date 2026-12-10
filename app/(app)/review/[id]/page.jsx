@@ -8,6 +8,8 @@ import { PaperReviewDetail } from "@/components/papers/paper-review-detail"
 import { loadPaperVersion, loadPaperTransferCandidates } from "@/lib/paper-workbench"
 import { KIND_LABELS, STAGE_LABELS } from "@/lib/review-workbench"
 import { qtypeLabel, difficultyLabel } from "@/lib/question-model"
+import { loadPeopleContacts } from "@/lib/people"
+import { displayIdentifier } from "@/lib/phone"
 import { indexNodes } from "@/lib/subject-nodes"
 import { loadSubjectNodes } from "@/lib/reference-data"
 import { toISO } from "@/lib/format"
@@ -19,7 +21,16 @@ const APPROVAL_COLUMNS =
 const CANDIDATE_COLUMNS = "user_id, name, school_id"
 
 // 处理人池 → 人名数组（已注销的账号查不到档案，跳过）
-const namesOf = (userMap, ids) => (ids ?? []).map((id) => userMap.get(id) ?? "").filter(Boolean)
+const namesOf = (people, ids) => (ids ?? []).map((id) => people.get(id)?.name ?? "").filter(Boolean)
+// 联系方式（邮箱或手机号）：审批流程 / 时间线要展示涉及的人怎么联系。
+// displayIdentifier 会优先手机号，并把手机号账号的合成邮箱还原成手机号（见 lib/phone.js）。
+const contactOf = (people, id) => (id ? displayIdentifier(people.get(id) ?? {}) : "")
+const peopleOf = (people, ids) =>
+  (ids ?? []).flatMap((id) => {
+    const p = people.get(id)
+    if (!p) return [] // 已注销的账号没有档案
+    return [{ name: p.name, contact: displayIdentifier(p) }]
+  })
 const idsOf = (...lists) => [...new Set(lists.flat().filter(Boolean))]
 
 export default async function ReviewDetailPage({ params }) {
@@ -94,8 +105,8 @@ export default async function ReviewDetailPage({ params }) {
     idsOf([question.creator_id, approval.decided_by], approval.assigned_user_ids ?? [],
           ...timeline.map((t) => [t.decided_by, ...(t.assigned_user_ids ?? [])]))
   )
-  const pRes = await supabase.from("profiles").select("user_id, name").in("user_id", [...uidSet])
-  const userMap = new Map((pRes.data ?? []).map((p) => [p.user_id, p.name]))
+  // 姓名 + 联系方式一起取（审批流程要展示处理人的邮箱/手机号，便于线下通知）。
+  const userMap = await loadPeopleContacts(supabase, [...uidSet])
 
   // 转派候选人 id：group=本校组长（无则本校成员）；city=全市在职专家
   let candidateIds = []
@@ -161,8 +172,10 @@ export default async function ReviewDetailPage({ params }) {
           comment: approval.comment,
           assignedUserIds: approval.assigned_user_ids ?? [],
           assignedNames: namesOf(userMap, approval.assigned_user_ids),
+          assignedPeople: peopleOf(userMap, approval.assigned_user_ids),
           decidedBy: approval.decided_by,
-          decidedByName: approval.decided_by ? userMap.get(approval.decided_by) ?? "" : "",
+          decidedByName: approval.decided_by ? userMap.get(approval.decided_by)?.name ?? "" : "",
+          decidedByContact: contactOf(userMap, approval.decided_by),
           decidedAt: toISO(approval.decided_at),
         },
         question: {
@@ -175,7 +188,8 @@ export default async function ReviewDetailPage({ params }) {
           // 而且是在所有查询都成功之后才炸，日志上看不出任何异常。
           nodePath: nodePath(question.course_node_id),
           schoolName: schoolMap.get(question.school_id) ?? "",
-          creatorName: userMap.get(question.creator_id) ?? "已注销",
+          creatorName: userMap.get(question.creator_id)?.name ?? "已注销",
+          creatorContact: contactOf(userMap, question.creator_id),
           courseNodeName: nodeMap.get(question.course_node_id)?.name ?? "",
         },
         version: version
@@ -202,8 +216,10 @@ export default async function ReviewDetailPage({ params }) {
           comment: t.comment,
           assignedUserIds: t.assigned_user_ids ?? [],
           assignedNames: namesOf(userMap, t.assigned_user_ids),
+          assignedPeople: peopleOf(userMap, t.assigned_user_ids),
           decidedBy: t.decided_by,
-          decidedByName: t.decided_by ? userMap.get(t.decided_by) ?? "" : "",
+          decidedByName: t.decided_by ? userMap.get(t.decided_by)?.name ?? "" : "",
+          decidedByContact: contactOf(userMap, t.decided_by),
           createdAt: toISO(t.created_at),
           decidedAt: toISO(t.decided_at),
         })),
@@ -249,10 +265,8 @@ async function PaperReviewPage({ ctx, supabase, approval }) {
     idsOf([paper.creator_id, approval.decided_by], approval.assigned_user_ids ?? [],
           ...timeline.map((t) => [t.decided_by, ...(t.assigned_user_ids ?? [])]))
   )
-  const pRes = uidSet.size
-    ? await supabase.from("profiles").select("user_id, name").in("user_id", [...uidSet])
-    : { data: [] }
-  const userMap = new Map((pRes.data ?? []).map((p) => [p.user_id, p.name]))
+  // 姓名 + 联系方式一起取（审批流程要展示处理人的邮箱/手机号，便于线下通知）。
+  const userMap = await loadPeopleContacts(supabase, [...uidSet])
 
   const isSchoolAdminOfP =
     ctx.isSchoolAdmin && ctx.profile?.school_id != null && ctx.profile.school_id === paper.school_id
@@ -281,6 +295,8 @@ async function PaperReviewPage({ ctx, supabase, approval }) {
           comment: approval.comment,
           assignedUserIds: approval.assigned_user_ids ?? [],
           assignedNames: namesOf(userMap, approval.assigned_user_ids),
+          assignedPeople: peopleOf(userMap, approval.assigned_user_ids),
+          decidedByContact: contactOf(userMap, approval.decided_by),
         },
         paper: {
           id: paper.id,
@@ -289,7 +305,8 @@ async function PaperReviewPage({ ctx, supabase, approval }) {
           title: snapshot?.title ?? "（试卷）",
           nodePath: nodePath(paper.course_node_id),
           schoolName: schoolMap.get(paper.school_id) ?? "",
-          creatorName: userMap.get(paper.creator_id) ?? "已注销",
+          creatorName: userMap.get(paper.creator_id)?.name ?? "已注销",
+          creatorContact: contactOf(userMap, paper.creator_id),
         },
         snapshot,
         timeline: timeline.map((t) => ({
@@ -299,8 +316,10 @@ async function PaperReviewPage({ ctx, supabase, approval }) {
           comment: t.comment,
           assignedUserIds: t.assigned_user_ids ?? [],
           assignedNames: namesOf(userMap, t.assigned_user_ids),
+          assignedPeople: peopleOf(userMap, t.assigned_user_ids),
           decidedBy: t.decided_by,
-          decidedByName: t.decided_by ? userMap.get(t.decided_by) ?? "" : "",
+          decidedByName: t.decided_by ? userMap.get(t.decided_by)?.name ?? "" : "",
+          decidedByContact: contactOf(userMap, t.decided_by),
           createdAt: toISO(t.created_at),
           decidedAt: toISO(t.decided_at),
         })),

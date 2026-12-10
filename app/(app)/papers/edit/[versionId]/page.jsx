@@ -52,5 +52,5 @@ export default async function PaperEditPage({ params }) {
 
   const nodes = await loadSubjectNodes()
 
-  return <PaperEditor initialSnapshot={snapshot} nodes={nodes} />
+  return <PaperEditor initialSnapshot={snapshot} nodes={nodes} userId={ctx.user?.id ?? null} />
 }

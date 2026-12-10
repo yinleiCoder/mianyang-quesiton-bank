@@ -33,7 +33,7 @@ export default async function PaperDetailPage({ params }) {
 
   const { data: paper, error } = await supabase
     .from("papers")
-    .select("id, state, creator_id, school_id, course_node_id, current_published_version_id, created_at")
+    .select("id, kind, state, creator_id, school_id, course_node_id, current_published_version_id, created_at")
     .eq("id", id)
     .maybeSingle()
   if (error) throw error
@@ -93,7 +93,9 @@ export default async function PaperDetailPage({ params }) {
       .eq("paper_id", id),
   ])
   const { pathOf } = indexNodes(nodes)
-  const chip = paperStatusChip(snapshot.status)
+  const chip = paperStatusChip(snapshot.status, paper.kind)
+  const isTrial = paper.kind === "trial"
+  const ownDraftCount = (snapshot.items ?? []).filter((item) => item.own_draft).length
   const isOwner = paper.creator_id === ctx.user?.id
   const canGrade = Boolean(canGradeRes?.data) || isOwner || ctx.isAdmin
 
@@ -140,6 +142,11 @@ export default async function PaperDetailPage({ params }) {
             <span className={`ml-2 align-middle rounded px-1.5 py-0.5 text-xs font-normal ${chip.cls}`}>
               {chip.text}
             </span>
+            {isTrial && (
+              <Badge variant="outline" className="ml-1 align-middle font-normal">
+                试考
+              </Badge>
+            )}
             {paper.state === "offline" && (
               <Badge variant="secondary" className="ml-1 align-middle font-normal">
                 已下线
@@ -166,6 +173,7 @@ export default async function PaperDetailPage({ params }) {
           <PaperInsightLinks
             paperId={paper.id}
             published={snapshot.status === "published"}
+            kind={paper.kind}
             canLecture={ctx.isTeacher || ctx.isSchoolAdmin || ctx.isAdmin}
           />
           {/* 协作分派（0085）：只有创始人在草稿/退回状态下用得上 ——
@@ -201,6 +209,8 @@ export default async function PaperDetailPage({ params }) {
         paperId={paper.id}
         versionId={versionId}
         status={snapshot.status}
+        kind={paper.kind}
+        paperState={paper.state}
         isOwner={isOwner}
         isTeacher={ctx.isTeacher}
         hasInFlight={hasInFlight}
@@ -209,6 +219,13 @@ export default async function PaperDetailPage({ params }) {
         healthCount={staleItems.length}
         blockedCount={blockedCount}
       />
+
+      {isTrial && ownDraftCount > 0 && (
+        <p className="text-xs text-muted-foreground">
+          卷面里有 {ownDraftCount} 道你本人的题目草稿。试考发布后学生可直接看到；
+          若以后要转成正式卷，仍需先把这些题提交两级审核。
+        </p>
+      )}
 
       {/* 已入库试卷的改版草稿：主预览仍是入库版，改版单独给编辑/删除入口。
           没有这条横幅时，发起改版后详情页看起来和改版前一样，草稿等于"消失"了。 */}

@@ -15,12 +15,22 @@ export default async function ProfilePage() {
   const profile = ctx.profile
   const supabase = await createClient()
 
-  const { data: schools, error } = await supabase
-    .from("schools")
-    .select("id, name")
-    .eq("is_active", true)
-    .order("name")
+  // 审批任命（教研组长 / 市级专家）与学校名单并行取：
+  // 资料页的「角色」要与侧栏用户菜单同一口径（所有身份都列出来）。
+  // auth_context() 只回 is_approver 布尔值（见 lib/roles.js），这里补查一次。
+  const [schoolsRes, assignmentsRes] = await Promise.all([
+    supabase.from("schools").select("id, name").eq("is_active", true).order("name"),
+    supabase
+      .from("approver_assignments")
+      .select("role")
+      .eq("user_id", ctx.user.id)
+      .eq("is_active", true),
+  ])
+  const { data: schools, error } = schoolsRes
   if (error) throw error
+  const approverRoles = [
+    ...new Set((assignmentsRes.data ?? []).map((a) => a.role)),
+  ]
 
   return (
     <div className="space-y-4">
@@ -34,7 +44,7 @@ export default async function ProfilePage() {
         // 手机号从 profiles 来（auth.users.phone 在"合成邮箱"方案下恒为 NULL）。
         // 资料页把手机号与邮箱分两行展示 —— 它们是两个独立字段，不是二选一。
         phone={profile?.phone ?? null}
-        roles={ownRoleLabels(ctx)}
+        roles={ownRoleLabels({ ...ctx, approverRoles })}
         initial={{
           name: profile?.name ?? "",
           schoolId: profile?.school_id ?? null,

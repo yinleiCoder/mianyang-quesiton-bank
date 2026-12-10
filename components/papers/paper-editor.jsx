@@ -47,10 +47,11 @@ import {
   SparklesIcon,
 } from "lucide-react"
 
-export function PaperEditor({ initialSnapshot, nodes }) {
+export function PaperEditor({ initialSnapshot, nodes, userId = null }) {
   const router = useRouter()
   const supabase = createClient()
   const [state, dispatch] = useReducer(paperEditorReducer, initialSnapshot, fromSnapshot)
+  const isTrial = state.kind === "trial"
   const [selected, setSelected] = useState(null)
   const [targetSectionKey, setTargetSectionKey] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -95,6 +96,18 @@ export function PaperEditor({ initialSnapshot, nodes }) {
   const existingIds = useMemo(
     () => new Set(state.sections.flatMap((s) => s.items.map((i) => i.question_id))),
     [state.sections]
+  )
+  // 试考卷允许引用作者本人的草稿题：这些题 available=true，不在 pendingQuestions 里，
+  // 但要在界面上说清楚「它们还没入库」。
+  const ownDraftCount = useMemo(
+    () =>
+      isTrial
+        ? view.sections.reduce(
+            (n, sec) => n + (sec.items ?? []).filter((it) => it.own_draft).length,
+            0
+          )
+        : 0,
+    [view, isTrial]
   )
 
   const firstSectionKey = state.sections[0]?.key ?? null
@@ -166,14 +179,17 @@ export function PaperEditor({ initialSnapshot, nodes }) {
       return
     }
     if (!(await save({ silent: true }))) return
-    const { error } = await supabase.rpc("submit_paper", { p_version_id: state.versionId })
+    const { error } = await supabase.rpc(
+      isTrial ? "publish_trial_paper" : "submit_paper",
+      { p_version_id: state.versionId }
+    )
     if (error) {
       toast.error(error.message)
       return
     }
-    toast.success("已提交审核")
+    toast.success(isTrial ? "已发布试考" : "已提交审核")
     router.push(`/papers/${state.paperId}`)
-  }, [issues, save, supabase, state.versionId, state.paperId, router])
+  }, [issues, save, supabase, state.versionId, state.paperId, router, isTrial])
 
   // 把卷面上未入库的题逐条提交审核。AI 一键成卷后这是最自然的下一步：
   // 老师不用去「我的题目」里从几百道草稿里找这几十道。
@@ -329,7 +345,7 @@ export function PaperEditor({ initialSnapshot, nodes }) {
     [state.sections]
   )
 
-  const chip = paperStatusChip(state.status)
+  const chip = paperStatusChip(state.status, state.kind)
 
   return (
     <div className="flex h-[calc(100vh-8rem)] min-h-144 flex-col gap-3">
@@ -364,18 +380,31 @@ export function PaperEditor({ initialSnapshot, nodes }) {
           <SaveIcon className="size-4" /> {saving ? "保存中…" : "保存"}
         </Button>
         <Button size="sm" onClick={submit} disabled={saving}>
-          <SendIcon className="size-4" /> 提交审核
+          <SendIcon className="size-4" /> {isTrial ? "发布试考" : "提交审核"}
         </Button>
       </div>
+
+      {isTrial && (
+        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+          <p className="font-medium">试考卷不走两级审核，点「发布试考」后全市学生可在客户端「试考库」看到</p>
+          <p className="mt-0.5">
+            已入库题和你自己的题目草稿都可以用；发布后仍可下架或发起改版。
+            {ownDraftCount > 0 ? `当前卷面含 ${ownDraftCount} 道你自己的草稿题。` : ""}
+          </p>
+        </div>
+      )}
 
       {/* 未入库的题单独说：这不是"去题库补个字段"能解决的，必须走审核链。
           给一个一键提交入口，否则老师只能去「我的题目」几百条草稿里逐道找。 */}
       {pendingQuestions.length > 0 && (
         <div className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-900">
-          <p className="font-medium">这 {pendingQuestions.length} 道题还没入库，试卷暂时不能提交</p>
+          <p className="font-medium">
+            这 {pendingQuestions.length} 道题还没入库，{isTrial ? "试考暂时不能发布" : "试卷暂时不能提交"}
+          </p>
           <p className="mt-0.5">
-            AI 一键成卷生成的是题库草稿；试卷只能引用已入库的题目。先把它们提交审核，
-            两级审核通过后再点「刷新题目」或重新打开本页。
+            {isTrial
+              ? `试考只允许引用已入库题，或你自己的题目草稿；这 ${pendingQuestions.length} 道不属于这两种。`
+              : "AI 一键成卷生成的是题库草稿；试卷只能引用已入库的题目。先把它们提交审核，两级审核通过后再点「刷新题目」或重新打开本页。"}
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Button
@@ -433,6 +462,8 @@ export function PaperEditor({ initialSnapshot, nodes }) {
               <QuestionPicker
                 nodes={nodes}
                 defaultNodeId={initialSnapshot?.course_node_id ?? ""}
+                paperKind={state.kind}
+                userId={userId}
                 targetSections={state.sections}
                 targetSectionKey={effectiveTargetKey}
                 onTargetSectionChange={setTargetSectionKey}

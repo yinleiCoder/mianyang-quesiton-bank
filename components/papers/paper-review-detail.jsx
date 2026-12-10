@@ -41,9 +41,11 @@ export function PaperReviewDetail({ data }) {
     timeline,
     version: snapshot,
     creatorName: paper.creatorName,
+    creatorContact: paper.creatorContact,
     stage: approval.stage,
     state: approval.state,
     assignedLabel: (approval.assignedNames ?? []).join("、"),
+    assignedPeople: approval.assignedPeople,
   })
 
   async function call(fn, args, okMsg) {
@@ -138,13 +140,21 @@ export function PaperReviewDetail({ data }) {
                 </span>
                 <span className="text-muted-foreground">{fmtDateTime(t.createdAt)}</span>
               </div>
+              {/* 涉及人员的联系方式（2026-12-10 用户要求）：待处理显示处理人的邮箱/手机号，
+                  已决显示决策人的——便于线下通知催办。没有联系方式数据时退回只列姓名。 */}
               <p className="mt-1 text-xs text-muted-foreground">
                 {t.state === "waiting"
                   ? t.assignedUserIds.length > 0
-                    ? `处理人：${t.assignedNames.join("、") || "（已注销用户）"}`
+                    ? `处理人：${
+                        (t.assignedPeople ?? []).length > 0
+                          ? t.assignedPeople
+                              .map((p) => (p.contact ? `${p.name}（${p.contact}）` : p.name))
+                              .join("、")
+                          : t.assignedNames.join("、") || "（已注销用户）"
+                      }`
                     : "待指派（暂无处理人）"
                   : t.decidedByName
-                    ? `由 ${t.decidedByName} 于 ${fmtDateTime(t.decidedAt)} 处理`
+                    ? `由 ${t.decidedByName}${t.decidedByContact ? `（${t.decidedByContact}）` : ""} 于 ${fmtDateTime(t.decidedAt)} 处理`
                     : "（系统取消）"}
               </p>
               {t.comment && (

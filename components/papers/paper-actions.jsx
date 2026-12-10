@@ -15,6 +15,8 @@ export function PaperActions({
   paperId,
   versionId,
   status,
+  kind = "formal",
+  paperState = "live",
   isOwner,
   isTeacher,
   hasInFlight,
@@ -28,6 +30,7 @@ export function PaperActions({
   const supabase = createClient()
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(null)
+  const isTrial = kind === "trial"
 
   async function call(fn, args, okMsg, redirect) {
     setBusy(true)
@@ -45,10 +48,12 @@ export function PaperActions({
 
   const canEdit = isTeacher && isOwner && (status === "draft" || status === "returned")
   const canSubmit = isTeacher && isOwner && (status === "draft" || status === "returned")
-  const canRetract = isOwner && (status === "pending_group" || status === "pending_city")
+  const canRetract = !isTrial && isOwner && (status === "pending_group" || status === "pending_city")
   // 能不能删由页面上算好传进来（判据在服务端：没人考过 + 没有在审任务，见 0091）。
   // 这里不再自己拿 status 猜——旧口径"只有纯草稿能删"正是用户报的那个 bug。
   const canRevise = isTeacher && isOwner && status === "published" && !hasInFlight
+  // 试考卷没有审批环节，但作者/管理员可以随时下架（学生端立刻看不到）
+  const canToggleLive = isTrial && isOwner && status === "published"
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -72,7 +77,17 @@ export function PaperActions({
           }
           onClick={() => setConfirming("submit")}
         >
-          <SendIcon className="size-4" /> 提交审核
+          <SendIcon className="size-4" /> {isTrial ? "发布试考" : "提交审核"}
+        </Button>
+      )}
+      {canToggleLive && (
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => setConfirming("toggle-live")}
+        >
+          {paperState === "live" ? <UndoIcon className="size-4" /> : <SendIcon className="size-4" />}
+          {paperState === "live" ? "下架" : "重新上架"}
         </Button>
       )}
       {canRetract && (
@@ -116,12 +131,41 @@ export function PaperActions({
 
       {confirming === "submit" && (
         <ConfirmDialog
-          title="提交审核？"
-          description="提交后卷面会被锁定，需经教研组长与市级专家两级审核。审核期间如需修改请先撤回。"
-          confirmText="提交"
+          title={isTrial ? "发布这场试考？" : "提交审核？"}
+          description={
+            isTrial
+              ? "试考卷不走两级审核，发布后全市学生可在客户端「试考库」看到并参加。发布后仍可下架或发起改版。"
+              : "提交后卷面会被锁定，需经教研组长与市级专家两级审核。审核期间如需修改请先撤回。"
+          }
+          confirmText={isTrial ? "发布" : "提交"}
           busy={busy}
           onClose={() => setConfirming(null)}
-          onConfirm={() => call("submit_paper", { p_version_id: versionId }, "已提交审核")}
+          onConfirm={() =>
+            isTrial
+              ? call("publish_trial_paper", { p_version_id: versionId }, "已发布试考")
+              : call("submit_paper", { p_version_id: versionId }, "已提交审核")
+          }
+        />
+      )}
+      {confirming === "toggle-live" && (
+        <ConfirmDialog
+          title={paperState === "live" ? "下架这份试考卷？" : "重新上架这份试考卷？"}
+          description={
+            paperState === "live"
+              ? "下架后学生端「试考库」立刻看不到它；已交的场次与成绩不受影响，之后可以重新上架。"
+              : "上架后全市学生又能看到并参加这份试考卷。"
+          }
+          confirmText={paperState === "live" ? "下架" : "上架"}
+          destructive={paperState === "live"}
+          busy={busy}
+          onClose={() => setConfirming(null)}
+          onConfirm={() =>
+            call(
+              "set_trial_paper_state",
+              { p_paper_id: paperId, p_live: paperState !== "live" },
+              paperState === "live" ? "已下架" : "已重新上架"
+            )
+          }
         />
       )}
       {confirming === "retract" && (

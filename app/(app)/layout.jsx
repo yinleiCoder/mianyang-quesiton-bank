@@ -71,7 +71,7 @@ async function AppSidebarData() {
   // 它们是装饰性信息，不该让整块侧栏（乃至所有页面）跟着进错误边界。
   const canSeeReviewBadges = ctx.isAdmin || ctx.isApprover || ctx.isSchoolAdmin
   const canSeeTeacherBadges = ctx.isTeacher || ctx.isSchoolAdmin || ctx.isAdmin
-  const [schoolName, openReviews, openFeedback, openReports, openPaperTasks, openGrading] =
+  const [schoolName, openReviews, openFeedback, openReports, openPaperTasks, openGrading, approverRoles] =
     await Promise.all([
       // 学校名走缓存的参考数据，失败不显示（装饰性）
       profile?.school_id
@@ -105,6 +105,17 @@ async function AppSidebarData() {
             )
             .catch(() => 0)
         : Promise.resolve(0),
+      // 我的审批任命（教研组长 / 市级专家）：用户菜单要列出"所有身份"，
+      // 而 auth_context() 只回 is_approver 布尔值（见 lib/roles.js）。
+      // 与上面六条**并行**发出，不增加串行等待；失败只当没有任命（纯展示信息）。
+      (async () => {
+        const { data } = await supabase
+          .from("approver_assignments")
+          .select("role")
+          .eq("user_id", ctx.user.id)
+          .eq("is_active", true)
+        return [...new Set((data ?? []).map((r) => r.role))]
+      })().catch(() => []),
     ])
 
   return (
@@ -121,6 +132,7 @@ async function AppSidebarData() {
       isTeacher={ctx.isTeacher}
       isStudent={ctx.isStudent}
       identity={ctx.identity}
+      approverRoles={approverRoles}
       openFeedback={openFeedback}
       openReviews={openReviews}
       openReports={openReports}

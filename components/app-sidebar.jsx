@@ -307,6 +307,9 @@ export function AppSidebar({
   isTeacher = true,
   isStudent = false,
   identity = "teacher",
+  // 生效中的审批任命（group_leader / city_expert），由布局并行查好后传入；
+  // 菜单要把用户的**所有身份**都列出来（教师 + 市级专家 + 系统管理员……）。
+  approverRoles = [],
   openFeedback = 0,
   openReviews = 0,
   openReports = 0,
@@ -336,7 +339,8 @@ export function AppSidebar({
   );
 
   // 身份标签（角色可重叠；身份=学生/教师待审核/教师，见 0025）——文案见 lib/roles.js
-  const roleLabels = ownRoleLabels({ isAdmin, isSchoolAdmin, identity });
+  // 2026-12-10：不再只显示一个标签，管理角色 / 审批任命 / 身份全部并列。
+  const roleLabels = ownRoleLabels({ isAdmin, isSchoolAdmin, identity, approverRoles });
   const subtitle = [schoolName, roleLabels.join(" · ")]
     .filter(Boolean)
     .join(" / ");

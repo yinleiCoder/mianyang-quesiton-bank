@@ -619,14 +619,25 @@ AI 智能解析的任务**绑定创建它的老师**，不同老师完全隔离�
 - `NotificationService.showTest()` 现在先申请 Android 13+ 运行时权限、查应用级开关与
   「学习提醒」渠道，返回 `TestReminderResult`；页面按 `permissionDenied` / `channelDisabled` /
   `failed` 给具体指引，不再一律谎报「已发送，请检查权限」。
-- **系统时区是固定偏移时，测试提醒必定失败**（2026-12-03 真机复现）：Android 的
-  `ZoneId.systemDefault().id` 可能是 `GMT+08:00` 这类名字，而 tz 数据库里没有它，
-  `tz.getLocation()` 抛 `LocationNotFoundException`，被 `showTest` 的 catch 吞成
-  `failed`。现在 `initialize()` 走 `resolveLocalLocation()`：IANA 原名 → 固定偏移解析 →
+- **⚠ release 包会裁掉通知图标 —— 这是 2026-12-03 线上 v3.0.10/v3.0.11「发送失败」的真正原因**：
+  Flutter 的 Gradle 插件对 release **默认开启** R8 + 资源压缩
+  （`FlutterPlugin.kt: releaseBuildType.isMinifyEnabled = true; isShrinkResources = true`），
+  而 `ic_stat_study` 只在 Dart 里以**字符串**引用，压缩器看不到引用就把它删了。
+  后果不是“图标不好看”，而是 `initialize()` 直接抛
+  `PlatformException(invalid_icon, The resource ic_stat_study could not be found...)`，
+  页面显示「测试提醒发送失败，请稍后重试」。debug 包不压缩，所以本地怎么测都正常
+  ——**必须用 release 包验证通知**。
+  修复是 `android/app/src/main/res/raw/keep.xml` 里的 `tools:keep="@drawable/ic_stat_study"`
+  （flutter_local_notifications README 的「Release build configuration」明确要求）。
+  验证口径：`aapt2 dump resources <apk> | grep ic_stat_study` 必须能查到。
+- **异常别再静默吞掉**：`showTest` 的 catch 会用 `debugPrint` 打出异常与堆栈，
+  页面只有一句「发送失败」，日志是唯一线索——上面那条 invalid_icon 就是靠它定位的。
+- **系统时区是固定偏移时也会失败**（另一条独立分支，复现方式是把模拟器时区改成
+  `GMT+08:00`）：`ZoneId.systemDefault().id` 可能是 `GMT+08:00` 这类名字，tz 数据库里
+  没有它，`tz.getLocation()` 抛 `LocationNotFoundException`，同样被吞成 `failed`。
+  `initialize()` 现在走 `resolveLocalLocation()`：IANA 原名 → 固定偏移解析 →
   东八区兜底（回归测试在 `test/state/reminder_store_test.dart` 的「固定偏移时区」组）。
   **别再改回直接 `tz.getLocation(info.identifier)`**。
-- 异常别再静默吞掉：`showTest` 的 catch 会用 `debugPrint` 打出异常与堆栈，
-  页面只有一句「发送失败」，日志是唯一线索。
 - OEM 的后台限制/免打扰仍可能拦通知，页面提示里已写明。
 
 ## AI 解析在站内切页后继续（2026-12-03，0160/0162）
@@ -655,3 +666,51 @@ AI 智能解析的任务**绑定创建它的老师**，不同老师完全隔离�
   不重试；客户端按 conflict 丢弃并停 lane。**不要改回 40001** —— 那会让 PostgREST 每秒重试，
   把连接池占满、全站（含登录）一起卡死。试卷乐观锁同理（0161）：
   `save_paper_draft` / `save_paper_assignment` 的冲突码也是 `PT409`。
+
+## 试考卷 + 智能组卷的范围/关键词（2026-12-10，0163）
+
+### 试考卷（`papers.kind='trial'`）
+
+教师自己发布、**不走两级审核**的小卷，发布后**全市学生可见**；客户端考试页在「试卷库」旁
+新增「试考库」。四条口径（用户 2026-12-10 确认）：
+
+- **允许引用作者本人的题目草稿**（`draft`/`returned`）；别人的草稿、在审中的题不行。
+- **有独立排行，但不进正式排行/班级学情/试题分析**：`exam_attempts.is_official` 对试考场次
+  恒为 `false`（`submit_exam_attempt` 只对 `kind='formal'` 置位）；`paper_leaderboard` 对试考
+  单独取数（当前版本、每人第一场已交卷的场次），试考榜只统计当前发布版本（改版重新起榜）。
+- **知识点只作组卷筛选，不落库**（不新增 papers 字段）。
+
+四条别再踩的：
+
+- **不要给 `list_papers` 加第五个参数**（比如 `p_kind`）：新旧签名并存时，只传四个参数的调用
+  会让 PostgREST 报「无法在候选函数中选择」（PGRST203）。试考库走独立的
+  `list_trial_papers`（签名同 `list_papers`），`list_papers` 只保留 `kind='formal'`。
+- **建卷类型走 `p_meta.kind`**，不改 `create_paper_draft` 的参数表；发布走
+  `publish_trial_paper`（新），上下架走 `set_trial_paper_state`。
+- **`paper_version_json` 的 `available`/`stale` 对「试考卷 + 作者本人草稿」要放行**，
+  `paper_health` 不报它，`paper_refresh_items` 跳过它（否则「刷新题目」会把老师特意选的
+  草稿换回旧入库版）。它同时给每题一个 `own_draft` 标记供界面提示。
+- **`submit_paper` 开头挡住试考卷**（提示直接发布试考）；正式卷的 `is_official` 与两级审核链
+  一个字不动。
+
+### 智能组卷：范围/关键词/知识点是硬过滤
+
+- 一句话组卷的模型现在能看到**试卷节点的整棵子树**（`allowed_nodes` 带 kind/path），
+  并把「Access/SQL」收到对应课程上；`topic_keywords` 抽 1–3 个题干术语。
+  提示词明确：**名字对不上时写 clarify，不准用相近的题凑数**。
+- 候选池 `paper_ai_candidates` 新增 `keywords`（任一命中 `search_text`）与 `tag_ids`
+  （任一命中）；planner 按「范围+关键词+知识点 → 范围+知识点 → 只有范围」三级退让，
+  退让会 toast 说明。以前 `requested_tag_ids` 只是优化器的 +0.5 软成本、SQL 根本不读，
+  这是「要 Access 却给 Office 题」的根因。
+- 「知识点」多选在组卷弹窗里按试卷节点子树收口，不写进卷面；编辑器左栏的
+  `QuestionPicker` 也有同样的知识点筛选（同样只在会话里）。
+
+### 其它
+
+- `lib/subject-nodes.js` 新增 `childNodes` / `ancestorChain`（与 Flutter
+  `subject_tree.dart` 同口径）；题库筛选与新建试卷都用
+  `components/subject-cascade-fields.jsx` 做「科目/专业/课程」三级级联，
+  **值仍然只有一个 nodeId**（最深已选节点）。
+- 0163 起 anon 可读 `tags` 的 `parent_id/subject_node_id/sort_order`，`loadTags()` 改取
+  `TAG_FULL_COLUMNS`；`/bank` 的知识点下拉因此能按当前科目收口。
+  这不是隐私放宽：标签本来就是公开词表，原先只是 0040 的最小授权。

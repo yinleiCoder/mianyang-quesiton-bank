@@ -9,7 +9,7 @@ import { FileTextIcon, ClockIcon, AlertTriangleIcon } from "lucide-react"
 const STAGE_LABEL = { group: "教研组长", city: "市级专家" }
 
 export function PaperCard({ paper, ownerView = false }) {
-  const chip = paperStatusChip(paper.status)
+  const chip = paperStatusChip(paper.status, paper.kind)
   const pending = paper.status === "pending_group" || paper.status === "pending_city"
   // 合卷者去掉创建者本人（创始人可能也被分过一段，重复列一次没有意义）
   const collaborators = (paper.collaborators ?? []).filter(
@@ -25,6 +25,11 @@ export function PaperCard({ paper, ownerView = false }) {
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="truncate font-medium">{paper.title}</h3>
             <span className={`rounded px-1.5 py-0.5 text-xs ${chip.cls}`}>{chip.text}</span>
+            {paper.kind === "trial" && (
+              <Badge variant="outline" className="font-normal">
+                试考
+              </Badge>
+            )}
             {ownerView && paper.paper_state === "offline" && (
               <Badge variant="secondary" className="font-normal">
                 已下线
