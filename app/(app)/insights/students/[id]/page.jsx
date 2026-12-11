@@ -79,6 +79,8 @@ export default async function StudentInsightPage({ params, searchParams }) {
     nodeId: filters.nodeId,
     tagId,
     days: filters.days,
+    cityId: filters.cityId,
+    schoolId: filters.schoolId,
   })
   const backHref = backQs ? `/insights/students?${backQs}` : "/insights/students"
 

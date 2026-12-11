@@ -4,10 +4,10 @@ import { Suspense } from "react"
 import { requireSession, requireUser } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
 import { loadSchools, schoolNameOf } from "@/lib/reference-data"
-import { loadOpenFeedbackCount } from "@/lib/feedback"
-import { loadOpenReportCount } from "@/lib/question-reports"
-import { loadMyTaskCount } from "@/lib/paper-assignments"
-import { getMyWaitingCount } from "@/lib/approval-inbox"
+import { getTeacherBadges } from "@/lib/teacher-workbench"
+import { getAllWaitingCount } from "@/lib/approval-inbox"
+import { loadPendingTeacherCount } from "@/lib/admin-users"
+import { loadMyPendingCount } from "@/lib/question-workbench"
 import { AppBreadcrumb } from "@/components/app-breadcrumb"
 import { AppSidebar } from "@/components/app-sidebar"
 import {
@@ -64,14 +64,10 @@ async function AppSidebarData() {
   const profile = ctx.profile
   const supabase = await createClient()
 
-  // 角标受众的口径（与原来逐段判断一致）：
-  //   · 审批收件箱：管理员 / 审批人 / 学校管理员；
-  //   · 反馈、题目反馈、子卷任务、阅卷池：普通教师也要看。
-  // 各角标互不依赖，**并行**发出；任何一个失败只把它自己退回 0——
-  // 它们是装饰性信息，不该让整块侧栏（乃至所有页面）跟着进错误边界。
-  const canSeeReviewBadges = ctx.isAdmin || ctx.isApprover || ctx.isSchoolAdmin
-  const canSeeTeacherBadges = ctx.isTeacher || ctx.isSchoolAdmin || ctx.isAdmin
-  const [schoolName, openReviews, openFeedback, openReports, openPaperTasks, openGrading, approverRoles] =
+  // 审批/反馈/题目反馈/子卷任务/阅卷这五项与工作台待办同源：
+  // getTeacherBadges() 用 React cache() 包装，布局与 /dashboard 同请求只查一次。
+  // 其余角标（待审核教师、我的题目、审批记录）仍在这里并行查。
+  const [schoolName, badges, approverRoles, openTeacherReviews, openMyQuestions, openAllReviews] =
     await Promise.all([
       // 学校名走缓存的参考数据，失败不显示（装饰性）
       profile?.school_id
@@ -79,35 +75,9 @@ async function AppSidebarData() {
             .then((list) => schoolNameOf(list, profile.school_id))
             .catch(() => null)
         : Promise.resolve(null),
-      // 审批收件箱角标（Gmail 式）＝ 分给我的待处理审批任务数。
-      // 走统一收件箱视图：题目与试卷两类待办都要算进角标。
-      canSeeReviewBadges
-        ? getMyWaitingCount().catch(() => 0)
-        : Promise.resolve(0),
-      ctx.isAdmin
-        ? loadOpenFeedbackCount(supabase).catch(() => 0)
-        : Promise.resolve(0),
-      // 题目反馈：能处理的人 = 作者 / 该校学校管理员 / 系统管理员
-      canSeeTeacherBadges
-        ? loadOpenReportCount(supabase).catch(() => 0)
-        : Promise.resolve(0),
-      // 子卷任务（0085）：被指派人的通知面
-      canSeeTeacherBadges
-        ? loadMyTaskCount(supabase).catch(() => 0)
-        : Promise.resolve(0),
-      // 阅卷角标（0148）：我认领的待批 + 我能认领的未认领
-      canSeeTeacherBadges
-        ? supabase
-            .rpc("count_my_grading_pool")
-            .then(
-              ({ data }) =>
-                Number(data?.mine ?? 0) + Number(data?.pool ?? 0)
-            )
-            .catch(() => 0)
-        : Promise.resolve(0),
+      getTeacherBadges().catch(() => null),
       // 我的审批任命（教研组长 / 市级专家）：用户菜单要列出"所有身份"，
       // 而 auth_context() 只回 is_approver 布尔值（见 lib/roles.js）。
-      // 与上面六条**并行**发出，不增加串行等待；失败只当没有任命（纯展示信息）。
       (async () => {
         const { data } = await supabase
           .from("approver_assignments")
@@ -116,7 +86,28 @@ async function AppSidebarData() {
           .eq("is_active", true)
         return [...new Set((data ?? []).map((r) => r.role))]
       })().catch(() => []),
+      // 待审核教师：新老师注册后「用户与任命」出角标（第 9 项）
+      ctx.isAdmin || ctx.isSchoolAdmin
+        ? loadPendingTeacherCount(supabase, {
+            isAdmin: ctx.isAdmin,
+            schoolId: profile?.school_id ?? null,
+          }).catch(() => 0)
+        : Promise.resolve(0),
+      // 我的题目「审核中」角标（第 14 项）
+      ctx.isTeacher
+        ? loadMyPendingCount(supabase, ctx.user.id).catch(() => 0)
+        : Promise.resolve(0),
+      // 审批记录的全站待处理数（第 16 项，仅系统管理员）
+      ctx.isAdmin ? getAllWaitingCount().catch(() => 0) : Promise.resolve(0),
     ])
+
+  const openReviews = badges?.reviews ?? 0
+  const openFeedback = badges?.feedback ?? 0
+  const openReports = badges?.reports ?? 0
+  const openPaperTasks = badges?.paperTasks ?? 0
+  const openGrading = badges?.grading
+    ? Number(badges.grading.mine ?? 0) + Number(badges.grading.pool ?? 0)
+    : 0
 
   return (
     <AppSidebar
@@ -138,6 +129,9 @@ async function AppSidebarData() {
       openReports={openReports}
       openPaperTasks={openPaperTasks}
       openGrading={openGrading}
+      openTeacherReviews={openTeacherReviews}
+      openMyQuestions={openMyQuestions}
+      openAllReviews={openAllReviews}
     />
   )
 }

@@ -21,6 +21,7 @@ import {
   ExternalLinkIcon,
   EyeOffIcon,
   EyeIcon,
+  PencilIcon,
   Trash2Icon,
 } from "lucide-react"
 
@@ -48,7 +49,15 @@ function humanDate(value) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
-export function MaterialCard({ material, nodes, canManage, onDelete, onTogglePublish }) {
+export function MaterialCard({
+  material,
+  nodes,
+  canManage,
+  busy = false,
+  onEdit,
+  onDelete,
+  onTogglePublish,
+}) {
   const Icon = ICONS[material.kind] ?? FileIcon
   const href = objectUrl(material.object_key)
 
@@ -108,7 +117,12 @@ export function MaterialCard({ material, nodes, canManage, onDelete, onTogglePub
         </Button>
         {canManage && (
           <>
-            <Button variant="ghost" size="sm" onClick={() => onTogglePublish(material)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onTogglePublish(material)}
+              disabled={busy}
+            >
               {material.is_published ? (
                 <>
                   <EyeOffIcon className="size-4" /> 下架
@@ -119,7 +133,10 @@ export function MaterialCard({ material, nodes, canManage, onDelete, onTogglePub
                 </>
               )}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => onDelete(material)}>
+            <Button variant="ghost" size="sm" onClick={() => onEdit?.(material)} disabled={busy}>
+              <PencilIcon className="size-4" /> 编辑
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => onDelete(material)} disabled={busy}>
               <Trash2Icon className="size-4" /> 删除
             </Button>
           </>

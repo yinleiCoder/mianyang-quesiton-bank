@@ -51,29 +51,42 @@ import { Loader2Icon, PlusIcon, Trash2Icon, UsersRoundIcon } from "lucide-react"
 // 班级只能挂 专业大类(category) 或 专业(major)——与 0063 的 validate_class 同一口径
 const isMajorNode = (n) => n.scope === "vocational" && (n.kind === "category" || n.kind === "major")
 
-export function ClassesManager({ classes, schools, nodes, caller }) {
+export function ClassesManager({ classes, schools, cities = [], nodes, caller }) {
   const router = useRouter()
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState(null)
   const [toggling, setToggling] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [cityFilter, setCityFilter] = useState("ALL")
+  const [schoolFilter, setSchoolFilter] = useState("ALL")
 
-  const schoolMap = useMemo(() => new Map((schools ?? []).map((s) => [s.id, s.name])), [schools])
+  const schoolMap = useMemo(() => new Map((schools ?? []).map((s) => [s.id, s])), [schools])
+  const schoolCity = useMemo(
+    () => new Map((schools ?? []).map((s) => [s.id, s.city_id])),
+    [schools]
+  )
+  const schoolOptions = useMemo(
+    () => (schools ?? []).filter((s) => cityFilter === "ALL" || s.city_id === cityFilter),
+    [schools, cityFilter]
+  )
   const activeSchools = useMemo(
     () => (schools ?? []).filter((s) => s.is_active),
     [schools]
   )
-  // 系统管理员要按学校分组看；学校管理员只有一所
+  // 系统管理员要按学校分组看；学校管理员只有一所。
+  // 市/学校筛选只对系统管理员出现（学校管理员本来就只有本校）。
   const groups = useMemo(() => {
     const by = new Map()
     for (const c of classes ?? []) {
+      if (cityFilter !== "ALL" && schoolCity.get(c.school_id) !== cityFilter) continue
+      if (schoolFilter !== "ALL" && c.school_id !== schoolFilter) continue
       const key = c.school_id ?? "__mine__"
       if (!by.has(key)) by.set(key, [])
       by.get(key).push(c)
     }
     return [...by.entries()]
-  }, [classes])
+  }, [classes, cityFilter, schoolFilter, schoolCity])
 
   async function run(fn, okMsg) {
     setBusy(true)
@@ -97,7 +110,11 @@ export function ClassesManager({ classes, schools, nodes, caller }) {
     }
   }
 
-  const totalStudents = (classes ?? []).reduce((n, c) => n + Number(c.student_count || 0), 0)
+  const shownClassCount = groups.reduce((n, [, list]) => n + list.length, 0)
+  const totalStudents = groups.reduce(
+    (n, [, list]) => n + list.reduce((m, c) => m + Number(c.student_count || 0), 0),
+    0
+  )
 
   return (
     <div className="space-y-3">
@@ -105,8 +122,41 @@ export function ClassesManager({ classes, schools, nodes, caller }) {
         <Button size="sm" onClick={() => setCreating(true)} disabled={nodes.length === 0}>
           <PlusIcon className="size-4" /> 新建班级
         </Button>
+        {caller.isAdmin && (
+          <>
+            <select
+              value={cityFilter}
+              onChange={(e) => {
+                setCityFilter(e.target.value)
+                setSchoolFilter("ALL")
+              }}
+              className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+              aria-label="按市筛选"
+            >
+              <option value="ALL">全部市</option>
+              {cities.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}{c.is_active === false ? "（已停用）" : ""}
+                </option>
+              ))}
+            </select>
+            <select
+              value={schoolFilter}
+              onChange={(e) => setSchoolFilter(e.target.value)}
+              className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+              aria-label="按学校筛选"
+            >
+              <option value="ALL">全部学校</option>
+              {schoolOptions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}{s.is_active ? "" : "（已停用）"}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
         <span className="text-sm text-muted-foreground">
-          共 {classes.length} 个班级 · {totalStudents} 名学生
+          共 {shownClassCount} 个班级 · {totalStudents} 名学生
         </span>
         <Link
           href="/students?unassigned=1"
@@ -131,7 +181,7 @@ export function ClassesManager({ classes, schools, nodes, caller }) {
           <div key={schoolId} className="space-y-2">
             {caller.isAdmin && (
               <h3 className="text-sm font-medium text-muted-foreground">
-                {schoolMap.get(schoolId) ?? "（学校已删除）"}
+                {schoolMap.get(schoolId)?.name ?? "（学校已删除）"}
               </h3>
             )}
             <div className="overflow-x-auto rounded-xl border bg-card">

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { refreshReferenceQuietly } from "@/lib/reference-refresh"
@@ -44,8 +44,17 @@ import {
 } from "@/components/ui/select"
 import { TAG_COLUMNS } from "@/lib/admin-tables"
 import { nodePathOf } from "@/lib/subject-nodes"
-import { tagIndex } from "@/lib/tag-tree"
-import { Loader2Icon, MergeIcon, PencilIcon, TagsIcon, TreePineIcon } from "lucide-react"
+import { tagIndex, tagTreeRows } from "@/lib/tag-tree"
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  Loader2Icon,
+  MergeIcon,
+  PencilIcon,
+  TagsIcon,
+  Trash2Icon,
+  TreePineIcon,
+} from "lucide-react"
 
 // 打标引用数在 version_tags 上聚合（PostgREST 内嵌计数），统一归一为 usage。
 // 列清单放在 lib/admin-tables.js：服务端页面也要用，从 "use client" 模块导出会被
@@ -67,6 +76,8 @@ export function TagsManager({ tags: initialTags, nodes = [] }) {
   const [assignTag, setAssignTag] = useState(null)
   const [assignSubject, setAssignSubject] = useState(NO_SUBJECT)
   const [assignParent, setAssignParent] = useState(NO_SUBJECT)
+  const [collapsed, setCollapsed] = useState(() => new Set())
+  const [deleteTag, setDeleteTag] = useState(null)
 
   async function refreshList() {
     const supabase = createClient()
@@ -138,6 +149,23 @@ export function TagsManager({ tags: initialTags, nodes = [] }) {
   }
 
   const { ancestorPathOf, descendantIds } = tagIndex(tags)
+  // 树形展示：DFS 排序 + 展开/折叠（默认全展开）。折叠的父级隐藏整棵子树。
+  const treeRows = useMemo(() => tagTreeRows(tags), [tags])
+  const hiddenIds = useMemo(() => {
+    const hidden = new Set()
+    for (const id of collapsed) {
+      for (const d of descendantIds(id)) hidden.add(d)
+    }
+    return hidden
+  }, [collapsed, tags])
+  const visibleRows = treeRows.filter((r) => !hiddenIds.has(r.tag.id))
+  const toggleCollapse = (id) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   // 可选的父知识点：同一学科下、排除自己与自己的后代（成环）。
   // 学科没选（未归类）时只在未归类的里面挑——子与父必须同学科，这是服务端的硬约束。
   const assignSubjectValue = assignSubject === NO_SUBJECT ? null : assignSubject
@@ -183,17 +211,32 @@ export function TagsManager({ tags: initialTags, nodes = [] }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {tags.map((t) => {
+            {visibleRows.map(({ tag: t, depth, hasChildren }) => {
               const ancestors = ancestorPathOf(t.id)
               return (
                 <TableRow key={t.id}>
                   <TableCell className="font-medium">
-                    <div className="flex items-center gap-2">
-                      <span>
-                        {/* 层级：祖先那段单独弱化，一眼看出它在树的哪一层 */}
-                        {ancestors && (
-                          <span className="text-muted-foreground">{ancestors} / </span>
-                        )}
+                    <div
+                      className="flex items-center gap-1.5"
+                      style={{ paddingLeft: `${depth * 18}px` }}
+                    >
+                      {hasChildren ? (
+                        <button
+                          type="button"
+                          aria-label={collapsed.has(t.id) ? "展开" : "折叠"}
+                          onClick={() => toggleCollapse(t.id)}
+                          className="rounded p-0.5 text-muted-foreground hover:bg-muted"
+                        >
+                          {collapsed.has(t.id) ? (
+                            <ChevronRightIcon className="size-3.5" />
+                          ) : (
+                            <ChevronDownIcon className="size-3.5" />
+                          )}
+                        </button>
+                      ) : (
+                        <span className="inline-block size-4" />
+                      )}
+                      <span title={ancestors ? `${ancestors} / ${t.name}` : t.name}>
                         {t.name}
                       </span>
                       <Badge variant="outline" className="text-xs text-muted-foreground">
@@ -242,6 +285,14 @@ export function TagsManager({ tags: initialTags, nodes = [] }) {
                       }}
                     >
                       <MergeIcon className="size-3.5" /> 合并…
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-destructive"
+                      onClick={() => setDeleteTag(t)}
+                    >
+                      <Trash2Icon className="size-3.5" /> 删除…
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -394,6 +445,119 @@ export function TagsManager({ tags: initialTags, nodes = [] }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {deleteTag && (
+        <DeleteTagDialog
+          tag={deleteTag}
+          onClose={() => setDeleteTag(null)}
+          onDeleted={async () => {
+            await refreshList()
+            refreshReferenceQuietly("tags")
+          }}
+        />
+      )}
     </div>
+  )
+}
+
+// 删除知识点（0168）：子知识点 + 其下题目一起删；题目被试卷引用时整次阻止。
+// 预览与删除都由 SECURITY DEFINER RPC 完成，UI 只负责把后果摆清楚。
+function DeleteTagDialog({ tag, onClose, onDeleted }) {
+  const [preview, setPreview] = useState(null)
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    setPreview(null)
+    setError(null)
+    createClient()
+      .rpc("admin_tag_delete_preview", { p_tag_id: tag.id })
+      .then(({ data, error: err }) => {
+        if (!alive) return
+        if (err) setError(err.message)
+        else setPreview(data)
+      })
+    return () => {
+      alive = false
+    }
+  }, [tag.id])
+
+  const blocked = Number(preview?.paper_questions ?? 0) > 0
+
+  async function doDelete() {
+    if (busy || blocked) return
+    setBusy(true)
+    const { error: err } = await createClient().rpc("admin_tag_delete_cascade", {
+      p_tag_id: tag.id,
+    })
+    setBusy(false)
+    if (err) {
+      const missing = /admin_tag_delete_cascade|Could not find the function|PGRST202/i.test(
+        err.message ?? ""
+      )
+      toast.error(
+        missing
+          ? "删除接口未部署：请先在数据库执行迁移 0168_cascade_delete_nodes_tags.sql"
+          : err.message
+      )
+      return
+    }
+    toast.success("知识点及其下题目已删除")
+    await onDeleted?.()
+    onClose()
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>删除知识点「{tag.name}」？</DialogTitle>
+          <DialogDescription>
+            子知识点会一起删除；它下面**所有版本打过这个标签的题目**也会被删除。
+            一旦题目被任何试卷引用，整次删除会被阻止（绝不删除试卷或成绩）。
+          </DialogDescription>
+        </DialogHeader>
+
+        {error ? (
+          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}（若提示函数不存在，请先执行迁移 0168）
+          </p>
+        ) : !preview ? (
+          <p className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin" /> 正在统计影响范围…
+          </p>
+        ) : (
+          <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
+            <p>
+              子知识点 <span className="font-medium">{preview.tags}</span> 个 · 题目{" "}
+              <span className="font-medium">{preview.questions}</span> 道（含历史版本打标）
+            </p>
+            <p className={blocked ? "font-medium text-rose-600" : "text-muted-foreground"}>
+              被试卷引用 {preview.paper_questions} 道
+              {blocked ? " —— 请先把这些题移出试卷或迁移到其他知识点" : ""}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              随题删除：练习作答 {preview.practice_answers} 条、考试作答{" "}
+              {preview.exam_answers} 条（有试卷引用时后两项必然为 0）
+            </p>
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            className="bg-destructive hover:bg-destructive/90"
+            disabled={busy || !preview || blocked}
+            onClick={doDelete}
+          >
+            {busy && <Loader2Icon className="size-4 animate-spin" />}
+            删除知识点及其下题目
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

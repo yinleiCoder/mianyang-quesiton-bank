@@ -3,23 +3,26 @@
 // 组卷范围里的「知识点」多选：按试卷节点子树收口，只作用于本次组卷（不落库）。
 // 选中项以 tag 对象数组交回；父组件把它变成 spec.tag_ids 做硬过滤。
 import { useEffect, useMemo, useState } from "react"
-import { tagIndex, tagsInScope } from "@/lib/tag-tree"
+import { tagOptionLabel, tagOptionsInScope } from "@/lib/tag-tree"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { SearchIcon } from "lucide-react"
 
 export function TagScopePicker({ tags = [], nodes = [], subjectNodeId = "", value = [], onChange }) {
   const [query, setQuery] = useState("")
-  const { pathOf } = useMemo(() => tagIndex(tags ?? []), [tags])
 
-  const options = useMemo(() => {
-    return tagsInScope(tags, subjectNodeId, nodes)
-      .map((tag) => ({ ...tag, path: pathOf(tag.id) || tag.name }))
-      .sort((a, b) => a.path.localeCompare(b.path, "zh-Hans-CN"))
-  }, [tags, subjectNodeId, nodes, pathOf])
+  // DFS 顺序 + 缩进：父知识点在前、子知识点缩进，一眼看出从属关系
+  const options = useMemo(
+    () =>
+      tagOptionsInScope(tags, subjectNodeId, nodes).map((row) => ({
+        ...row.tag,
+        label: tagOptionLabel(row),
+      })),
+    [tags, subjectNodeId, nodes]
+  )
 
   const hits = query.trim()
-    ? options.filter((tag) => tag.path.toLowerCase().includes(query.trim().toLowerCase()))
+    ? options.filter((tag) => tag.label.toLowerCase().includes(query.trim().toLowerCase()))
     : options
   const selectedIds = new Set(value.map((tag) => tag.id))
 
@@ -71,7 +74,7 @@ export function TagScopePicker({ tags = [], nodes = [], subjectNodeId = "", valu
                   onChange={() => toggle(tag)}
                   className="size-3.5"
                 />
-                <span className="truncate">{tag.path}</span>
+                <span className="truncate">{tag.label}</span>
               </label>
             ))
           )}

@@ -47,7 +47,7 @@ import {
 } from "@/components/ui/select"
 import { fmtDate } from "@/lib/format"
 import { SCHOOL_COLUMNS } from "@/lib/admin-tables"
-import { PlusIcon, Loader2Icon, Building2Icon, MapPinIcon } from "lucide-react"
+import { PlusIcon, Loader2Icon, Building2Icon, MapPinIcon, PencilIcon } from "lucide-react"
 
 // cities 由服务端页面一次性传入（市只在 /admin/cities 里改，本页不会新增市）。
 // 含已停用的市：改市下拉要能显示"这所学校当前挂在已停用的市上"，
@@ -64,6 +64,8 @@ export function SchoolsManager({ schools, cities }) {
   const [moving, setMoving] = useState(null) // 正在改市的学校
   const [moveCityId, setMoveCityId] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [cityFilter, setCityFilter] = useState("ALL")
+  const [editing, setEditing] = useState(null) // 正在编辑名称/代码的学校
 
   async function refreshList() {
     const supabase = createClient()
@@ -176,12 +178,29 @@ export function SchoolsManager({ schools, cities }) {
     )
   }
 
+  const shownList = list.filter(
+    (s) => cityFilter === "ALL" || s.city_id === cityFilter
+  )
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          共 {list.length} 所学校
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted-foreground">共 {shownList.length} 所学校</span>
+          <Select value={cityFilter} onValueChange={setCityFilter}>
+            <SelectTrigger className="h-8 w-40">
+              <SelectValue placeholder="全部市" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">全部市</SelectItem>
+              {cities.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.name}{c.is_active ? "" : "（已停用）"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <CreateDialog
           name={name} setName={setName} code={code} setCode={setCode}
           cityId={cityId} setCityId={setCityId} cities={cities}
@@ -206,7 +225,7 @@ export function SchoolsManager({ schools, cities }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {list.map((s) => (
+            {shownList.map((s) => (
               <TableRow key={s.id}>
                 <TableCell className="font-medium">{s.name}</TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground">
@@ -224,6 +243,13 @@ export function SchoolsManager({ schools, cities }) {
                   {fmtDate(s.created_at)}
                 </TableCell>
                 <TableCell className="text-right">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setEditing(s)}
+                  >
+                    <PencilIcon className="size-3.5" /> 编辑
+                  </Button>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -321,7 +347,88 @@ export function SchoolsManager({ schools, cities }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {editing && (
+        <EditSchoolDialog
+          school={editing}
+          onClose={() => setEditing(null)}
+          onSaved={afterWrite}
+        />
+      )}
     </div>
+  )
+}
+
+function EditSchoolDialog({ school, onClose, onSaved }) {
+  const [name, setName] = useState(school.name ?? "")
+  const [code, setCode] = useState(school.code ?? "")
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e) {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    const { error } = await createClient().rpc("admin_update_school", {
+      p_school_id: school.id,
+      p_name: name.trim(),
+      p_code: code.trim(),
+    })
+    setBusy(false)
+    if (error) {
+      toast.error(error.message)
+      return
+    }
+    toast.success("学校信息已更新")
+    await onSaved?.()
+    onClose()
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <form onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>编辑学校「{school.name}」</DialogTitle>
+            <DialogDescription>
+              只改名称与代码；改所属市请用列表里的「改市」（那会整校迁移）。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="grid gap-2">
+              <Label htmlFor="school-edit-name">学校名称</Label>
+              <Input
+                id="school-edit-name"
+                required
+                maxLength={100}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="school-edit-code">代码</Label>
+              <Input
+                id="school-edit-code"
+                required
+                maxLength={20}
+                className="font-mono uppercase"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                disabled={busy}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+              取消
+            </Button>
+            <Button type="submit" disabled={busy || !name.trim() || !code.trim()}>
+              {busy && <Loader2Icon className="size-4 animate-spin" />}
+              保存
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

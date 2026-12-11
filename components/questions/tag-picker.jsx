@@ -15,7 +15,7 @@ import { createClient } from "@/lib/supabase/client"
 import { refreshReferenceQuietly } from "@/lib/reference-refresh"
 import { createFuse, searchFuse } from "@/lib/fuzzy"
 import { useDebounced } from "@/lib/use-debounced"
-import { tagIndex, tagsInScope, TAG_FULL_COLUMNS } from "@/lib/tag-tree"
+import { tagIndex, tagOptionsInScope, TAG_FULL_COLUMNS } from "@/lib/tag-tree"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Loader2Icon, PlusIcon, SearchIcon, XIcon } from "lucide-react"
@@ -52,8 +52,9 @@ export function TagPicker({
   // 卡在"科目还没选"上：这时不筛（见文件头），但要说一句，
   // 否则教师会以为知识点怎么变少了。
   const scoped = Boolean(scopeId)
+  // DFS 顺序：父知识点先出现，子知识点紧随其后；搜索仍走 fuzzy
   const pool = useMemo(
-    () => tagsInScope(all, scopeId, nodes),
+    () => tagOptionsInScope(all, scopeId, nodes).map((row) => row.tag),
     [all, scopeId, nodes]
   )
   const { ancestorPathOf } = useMemo(() => tagIndex(all ?? []), [all])

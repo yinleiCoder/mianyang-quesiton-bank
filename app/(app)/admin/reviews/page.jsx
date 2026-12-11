@@ -4,6 +4,7 @@ import Link from "next/link"
 import { requireUser } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
 import { loadReviewRecords } from "@/lib/admin-records"
+import { getAdminReviewCounts } from "@/lib/approval-inbox"
 import { ReviewHistoryList } from "@/components/admin/review-history-list"
 import { AccessDenied } from "@/components/access-denied"
 import { PageHeader } from "@/components/page-header"
@@ -27,11 +28,15 @@ export default async function AdminReviewsPage({ searchParams }) {
   const sp = (await searchParams) ?? {}
   const state = TABS.some((t) => t.key === sp.st) ? sp.st : "waiting"
 
-  const [rows, usersRes, schoolsRes] = await Promise.all([
+  const [rows, usersRes, schoolsRes, counts] = await Promise.all([
     loadReviewRecords(supabase, { state, limit: 100 }),
     supabase.from("profiles").select("user_id, name, school_id").order("name"),
     supabase.from("schools").select("id, name"),
+    // 计数失败不影响列表：徽章归零，页面照常
+    getAdminReviewCounts().catch(() => null),
   ])
+  const countOf = (key) =>
+    key === "all" ? counts?.total ?? 0 : counts?.[key] ?? 0
   const schoolName = new Map((schoolsRes.data ?? []).map((s) => [s.id, s.name]))
   const users = (usersRes.data ?? []).map((u) => ({
     id: u.user_id,
@@ -43,18 +48,19 @@ export default async function AdminReviewsPage({ searchParams }) {
     <div className="space-y-4">
       <PageHeader
         title="审批记录"
-        description="全市审批任务流水（最近 100 条/组）。任务处理人于创建时刻快照，任命调整不影响在途任务；无人处理的等待任务（待指派）在此直接指派给对应环节的组长/专家。"
+        description={`全市审批任务流水（最近 100 条/组）· 当前待处理 ${countOf("waiting")} 条。任务处理人于创建时刻快照，任命调整不影响在途任务；无人处理的等待任务（待指派）在此直接指派给对应环节的组长/专家。`}
       />
 
       <div className="flex flex-wrap gap-1.5">
         {TABS.map((t) => {
           const active = state === t.key
+          const label = `${t.label}（${countOf(t.key)}）`
           return active ? (
             <span
               key={t.key}
               className="rounded-full bg-primary px-3 py-1 text-sm font-medium text-primary-foreground"
             >
-              {t.label}
+              {label}
             </span>
           ) : (
             <Link
@@ -62,7 +68,7 @@ export default async function AdminReviewsPage({ searchParams }) {
               href={`/admin/reviews?st=${t.key}`}
               className="rounded-full bg-muted px-3 py-1 text-sm text-muted-foreground transition-colors hover:bg-muted/60"
             >
-              {t.label}
+              {label}
             </Link>
           )
         })}

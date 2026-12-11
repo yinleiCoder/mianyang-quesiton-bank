@@ -121,4 +121,28 @@ ok("评分在 0~100 且按严重度排序", () => {
   assert.equal(result.issues[0].severity, "error")
 })
 
+ok("解析与答案键不一致：critical + reject", () => {
+  const content = {
+    ...goodChoice,
+    answer: { type: "choice", keys: ["C"] },
+    analysis: text("Δ=25-8=17，故选 A。"),
+  }
+  const result = auditQuestion({ ...base, content })
+  assert.equal(result.verdict, "reject")
+  assert.ok(
+    result.issues.some(
+      (item) => item.code === "analysis_answer_mismatch" && item.critical === true
+    )
+  )
+})
+
+ok("解析与答案一致：不产生误报", () => {
+  const content = {
+    ...goodChoice,
+    analysis: text("病毒是一段具有破坏性的程序，故选 A。"),
+  }
+  const result = auditQuestion({ ...base, content })
+  assert.ok(!result.issues.some((item) => item.code === "analysis_answer_mismatch"))
+})
+
 console.log(`\n${passed} 项通过`)

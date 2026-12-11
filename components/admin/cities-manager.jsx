@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { fmtDate } from "@/lib/format"
 import { CITY_COLUMNS } from "@/lib/admin-tables"
-import { PlusIcon, Loader2Icon, MapPinIcon } from "lucide-react"
+import { PlusIcon, Loader2Icon, MapPinIcon, PencilIcon } from "lucide-react"
 
 // 学校数在 schools 上聚合（PostgREST 内嵌计数），统一归一为 schools。
 // 列清单放 lib/admin-tables.js：服务端页面也要用（同 tags-manager 的理由）。
@@ -52,6 +52,7 @@ export function CitiesManager({ cities: initialCities }) {
   const [code, setCode] = useState("")
   const [pending, setPending] = useState(null) // 停用/启用的市 id
   const [toggling, setToggling] = useState(false)
+  const [editing, setEditing] = useState(null) // 正在编辑的市
 
   async function refreshList() {
     const supabase = createClient()
@@ -162,6 +163,13 @@ export function CitiesManager({ cities: initialCities }) {
                   {fmtDate(c.created_at)}
                 </TableCell>
                 <TableCell className="text-right">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setEditing(c)}
+                  >
+                    <PencilIcon className="size-3.5" /> 编辑
+                  </Button>
                   <AlertDialog
                     open={pending === c.id}
                     onOpenChange={(v) => !v && setPending(null)}
@@ -211,7 +219,89 @@ export function CitiesManager({ cities: initialCities }) {
           </TableBody>
         </Table>
       </div>
+
+      {editing && (
+        <EditCityDialog
+          city={editing}
+          onClose={() => setEditing(null)}
+          onSaved={refreshList}
+        />
+      )}
     </div>
+  )
+}
+
+function EditCityDialog({ city, onClose, onSaved }) {
+  const [name, setName] = useState(city.name ?? "")
+  const [code, setCode] = useState(city.code ?? "")
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e) {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    const { error } = await createClient().rpc("admin_update_city", {
+      p_city_id: city.id,
+      p_name: name.trim(),
+      p_code: code.trim(),
+    })
+    setBusy(false)
+    if (error) {
+      toast.error(error.message)
+      return
+    }
+    toast.success("市信息已更新")
+    await onSaved?.()
+    onClose()
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <form onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>编辑市「{city.name}」</DialogTitle>
+            <DialogDescription>
+              市名称与代码都不能与现有记录重复。停用/启用仍在列表里操作。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="grid gap-2">
+              <Label htmlFor="city-edit-name">市名称</Label>
+              <Input
+                id="city-edit-name"
+                required
+                maxLength={50}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="city-edit-code">代码</Label>
+              <Input
+                id="city-edit-code"
+                required
+                maxLength={20}
+                className="font-mono uppercase"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                disabled={busy}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+              取消
+            </Button>
+            <Button type="submit" disabled={busy || !name.trim() || !code.trim()}>
+              {busy && <Loader2Icon className="size-4 animate-spin" />}
+              保存
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

@@ -9,6 +9,7 @@ import { toAuthIdentifier } from "@/lib/phone"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PasswordInput } from "@/components/ui/password-input"
 import { Loader2Icon } from "lucide-react"
 
 export function LoginForm({ next }) {
@@ -67,9 +68,8 @@ export function LoginForm({ next }) {
         <div className="flex items-center justify-between">
           <Label htmlFor="login-password">密码</Label>
         </div>
-        <Input
+        <PasswordInput
           id="login-password"
-          type="password"
           required
           autoComplete="current-password"
           value={password}

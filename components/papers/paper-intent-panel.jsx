@@ -149,7 +149,7 @@ export function PaperIntentPanel({
       setError("还需要补充信息，暂不能套用")
       return
     }
-    onApplyIntent?.(parsed.intent, { tags: parsed.matchedTags ?? [] })
+    onApplyIntent?.(parsed.intent, { tags: parsed.matchedTags ?? [], text: request })
   }
 
   return (

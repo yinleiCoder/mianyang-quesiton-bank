@@ -13,7 +13,7 @@ export default async function ReviewPage() {
   const supabase = await createClient()
   // 科目树/学校名是缓存的共享字典：三批 assemble 共用这一份，避免每批各查一次
   const [nodes, schools] = await Promise.all([loadSubjectNodes(), loadSchools()])
-  const { mineRows, decidedRows, manageRows } = await loadInbox(
+  const { mineRows, decidedRows, decidedTotal, decidedPageSize, manageRows } = await loadInbox(
     supabase,
     ctx.user.id,
     ctx.isAdmin ? "admin" : ctx.isSchoolAdmin ? "school" : null,
@@ -40,6 +40,8 @@ export default async function ReviewPage() {
       <ReviewInbox
         mineRows={mineRows}
         decidedRows={decidedRows}
+        decidedTotal={decidedTotal}
+        decidedPageSize={decidedPageSize}
         manageRows={manageRows}
         canManage={canManage}
         publishableIds={publishableIds}

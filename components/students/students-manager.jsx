@@ -55,7 +55,16 @@ import {
   Trash2Icon,
 } from "lucide-react"
 
-export function StudentsManager({ rows, classes, schools, filters, caller, hasFilters, total }) {
+export function StudentsManager({
+  rows,
+  classes,
+  schools,
+  cities = [],
+  filters,
+  caller,
+  hasFilters,
+  total,
+}) {
   const router = useRouter()
   const pathname = usePathname() ?? "/students"
   const [kw, setKw] = useState(filters.kw ?? "")
@@ -66,7 +75,27 @@ export function StudentsManager({ rows, classes, schools, filters, caller, hasFi
   const [delBusy, setDelBusy] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const schoolMap = useMemo(() => new Map((schools ?? []).map((s) => [s.id, s.name])), [schools])
+  const schoolMap = useMemo(() => new Map((schools ?? []).map((s) => [s.id, s])), [schools])
+  const schoolCity = useMemo(
+    () => new Map((schools ?? []).map((s) => [s.id, s.city_id])),
+    [schools]
+  )
+  const schoolOptions = useMemo(
+    () =>
+      (schools ?? []).filter(
+        (s) => !filters.cityId || s.city_id === filters.cityId
+      ),
+    [schools, filters.cityId]
+  )
+  const classOptions = useMemo(
+    () =>
+      (classes ?? []).filter(
+        (c) =>
+          (!filters.cityId || schoolCity.get(c.school_id) === filters.cityId) &&
+          (!filters.schoolId || c.school_id === filters.schoolId)
+      ),
+    [classes, filters.cityId, filters.schoolId, schoolCity]
+  )
   // 班级字段名以 list_my_student_classes 的返回列为准（class_id / class_name），
   // 不是 classes 表的 id / name —— 两套名字混用会让下拉全是空选项（0063 的 RPC 列名）
   const classMap = useMemo(() => new Map((classes ?? []).map((c) => [c.class_id, c])), [classes])
@@ -170,19 +199,57 @@ export function StudentsManager({ rows, classes, schools, filters, caller, hasFi
           </span>
         </label>
 
+        {caller.isAdmin && (
+          <>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground">市</span>
+              <select
+                value={filters.cityId ?? ""}
+                onChange={(e) => go({ cityId: e.target.value, schoolId: "", classId: "" })}
+                className="h-9 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring"
+              >
+                <option value="">全部市</option>
+                {cities.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}{c.is_active === false ? "（已停用）" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground">学校</span>
+              <select
+                value={filters.schoolId ?? ""}
+                onChange={(e) => go({ schoolId: e.target.value, classId: "" })}
+                className="h-9 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring"
+              >
+                <option value="">全部学校</option>
+                {schoolOptions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}{s.is_active ? "" : "（已停用）"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">班级</span>
           <select
             value={filters.onlyUnassigned ? "__unassigned__" : (filters.classId ?? "")}
             onChange={(e) => {
               const v = e.target.value
-              if (v === "__unassigned__") go({ onlyUnassigned: true, classId: "" })
-              else go({ classId: v, onlyUnassigned: false })
+              if (v === "__unassigned__") {
+                go({ onlyUnassigned: true, classId: "", cityId: "", schoolId: "" })
+              } else {
+                go({ classId: v, onlyUnassigned: false, cityId: "", schoolId: "" })
+              }
             }}
             className="h-9 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring"
           >
             <option value="">全部班级</option>
-            {(classes ?? []).map((c) => (
+            {classOptions.map((c) => (
               <option key={c.class_id} value={c.class_id}>
                 {c.class_name}
                 {c.is_active ? "" : "（已停用）"} · {c.student_count} 人
@@ -342,7 +409,7 @@ export function StudentsManager({ rows, classes, schools, filters, caller, hasFi
                     <TableCell className="text-muted-foreground">{r.major || "—"}</TableCell>
                     {caller.isAdmin && (
                       <TableCell className="text-muted-foreground">
-                        {schoolMap.get(r.school_id) ?? "—"}
+                        {schoolMap.get(r.school_id)?.name ?? "—"}
                       </TableCell>
                     )}
                     <TableCell>

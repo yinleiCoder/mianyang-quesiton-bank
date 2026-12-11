@@ -34,11 +34,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { CheckIcon, Loader2Icon, MessagesSquareIcon, PencilIcon } from "lucide-react"
+import { CheckIcon, CircleSlashIcon, Loader2Icon, MessagesSquareIcon, PencilIcon } from "lucide-react"
 
 export function ReportInbox({ rows, status }) {
   const [target, setTarget] = useState(null) // 学生纠错：处理弹窗
   const [judging, setJudging] = useState(null) // 教师申诉：{ report, accept }
+  const [offlining, setOfflining] = useState(null) // 下线并退回作者
 
   if (rows.length === 0) {
     return (
@@ -57,6 +58,7 @@ export function ReportInbox({ rows, status }) {
             report={r}
             onResolve={() => setTarget(r)}
             onJudge={(accept) => setJudging({ report: r, accept })}
+            onOffline={() => setOfflining(r)}
           />
         ))}
       </ul>
@@ -68,11 +70,14 @@ export function ReportInbox({ rows, status }) {
           onClose={() => setJudging(null)}
         />
       )}
+      {offlining && (
+        <OfflineDialog report={offlining} onClose={() => setOfflining(null)} />
+      )}
     </>
   )
 }
 
-function ReportRow({ report: r, onResolve, onJudge }) {
+function ReportRow({ report: r, onResolve, onJudge, onOffline }) {
   const appeal = isAppealReport(r)
   const chip = reportStateChip(r.status, { questionState: r.question_state })
   // 开放中的申诉默认展开往来：判定前要看的就是对话本身；
@@ -137,7 +142,7 @@ function ReportRow({ report: r, onResolve, onJudge }) {
 
       {r.status === "open" && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
-          {appeal ? (
+          {appeal && r.can_judge ? (
             <>
               <Button size="sm" onClick={() => onJudge(true)}>
                 <CheckIcon className="size-4" /> 受理并下线
@@ -146,7 +151,9 @@ function ReportRow({ report: r, onResolve, onJudge }) {
                 驳回
               </Button>
             </>
-          ) : (
+          ) : null}
+
+          {!appeal && r.can_handle ? (
             <>
               <Button size="sm" onClick={onResolve}>
                 <CheckIcon className="size-4" /> 处理
@@ -156,7 +163,21 @@ function ReportRow({ report: r, onResolve, onJudge }) {
                 <PencilIcon className="size-4" /> 发起改版
               </Button>
             </>
-          )}
+          ) : null}
+
+          {/* 同市/同科目专家（以及作者、审题人）对学生纠错的直接处置。
+              教师申诉的「受理并下线」已经是同一动作，不再重复显示。 */}
+          {!appeal && r.can_offline ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-rose-300 text-rose-700 hover:bg-rose-50"
+              onClick={onOffline}
+            >
+              <CircleSlashIcon className="size-4" /> 下线并退回作者
+            </Button>
+          ) : null}
+
           <Button size="sm" variant="ghost" onClick={() => setShowThread((v) => !v)}>
             <MessagesSquareIcon className="size-4" />
             {showThread ? "收起往来" : "往来"}
@@ -247,6 +268,76 @@ function JudgeDialog({ report, accept, onClose }) {
             <Button type="button" disabled={busy || !note.trim()} onClick={submit}>
               {busy && <Loader2Icon className="size-4 animate-spin" />}
               {accept ? "确认受理并下线" : "确认驳回"}
+            </Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// 下线并退回作者（0167）。作者/审题人/同科目专家/学校管理员可直接下线，
+// 不经过教研组长审批；反馈同时结案为 accepted。作者改版入库时自动恢复上线。
+function OfflineDialog({ report, onClose }) {
+  const router = useRouter()
+  const [note, setNote] = useState("")
+  const [busy, setBusy] = useState(false)
+
+  async function submit() {
+    const text = note.trim()
+    if (busy || !text) return
+    setBusy(true)
+    const { error } = await createClient().rpc("take_question_offline", {
+      p_question_id: report.question_id,
+      p_note: text,
+      p_report_id: report.id,
+    })
+    setBusy(false)
+    if (error) {
+      toast.error(error.message)
+      return
+    }
+    toast.success("已下线并结案：作者改版审批通过后会自动恢复上线")
+    onClose()
+    router.refresh()
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <div className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>下线并退回作者？</DialogTitle>
+            <DialogDescription>
+              这道题会立即从共享题库下线，学生不会再练到；反馈同时结案为「已受理」。
+              作者会收到通知，可发起改版重新走两级审批，新版本入库时自动恢复上线。
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+            <p className="text-xs text-muted-foreground">
+              {reportCategoryLabel(report.category)} · v{report.version_no} ·{" "}
+              {report.reporter?.name ?? "账号已注销"}
+            </p>
+            <p className="mt-1">{report.content}</p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="offline-note">下线理由</Label>
+            <Textarea
+              id="offline-note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              minRows={3}
+              maxLength={500}
+              placeholder="例如：答案与解析矛盾，已核对确认；先下线，请作者改版后重走审批。"
+            />
+          </div>
+
+          <DialogFooter>
+            <Button type="button" disabled={busy || !note.trim()} onClick={submit}>
+              {busy && <Loader2Icon className="size-4 animate-spin" />}
+              确认下线
             </Button>
           </DialogFooter>
         </div>

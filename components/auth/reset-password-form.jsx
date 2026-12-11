@@ -9,6 +9,7 @@ import { toAuthIdentifier } from "@/lib/phone"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PasswordInput } from "@/components/ui/password-input"
 import { Loader2Icon } from "lucide-react"
 
 /**
@@ -138,9 +139,8 @@ export function ResetPasswordForm() {
       </div>
       <div className="grid gap-2">
         <Label htmlFor="reset-password">新密码</Label>
-        <Input
+        <PasswordInput
           id="reset-password"
-          type="password"
           required
           minLength={6}
           autoComplete="new-password"
@@ -151,9 +151,8 @@ export function ResetPasswordForm() {
       </div>
       <div className="grid gap-2">
         <Label htmlFor="reset-confirm">确认新密码</Label>
-        <Input
+        <PasswordInput
           id="reset-confirm"
-          type="password"
           required
           autoComplete="new-password"
           value={confirm}

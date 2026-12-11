@@ -9,7 +9,7 @@ import { useDraggable } from "@dnd-kit/core"
 import { createClient } from "@/lib/supabase/client"
 import { contentSummary, qtypeLabel, qtypeShortLabel, difficultyLabel, QTYPES, DIFFICULTIES } from "@/lib/question-model"
 import { indexNodes, isPaperNode, subtreeIdsOf } from "@/lib/subject-nodes"
-import { TAG_FULL_COLUMNS, tagIndex, tagsInScope } from "@/lib/tag-tree"
+import { TAG_FULL_COLUMNS, tagOptionLabel, tagOptionsInScope, tagsInScope } from "@/lib/tag-tree"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -112,12 +112,10 @@ export function QuestionPicker({
       })
   }, [supabase])
 
-  const tagOptions = useMemo(() => {
-    const { pathOf } = tagIndex(allTags)
-    return tagsInScope(allTags, node, nodes)
-      .map((t) => ({ id: t.id, label: pathOf(t.id) || t.name }))
-      .sort((a, b) => a.label.localeCompare(b.label, "zh-Hans-CN"))
-  }, [allTags, node, nodes])
+  const tagOptions = useMemo(
+    () => tagOptionsInScope(allTags, node, nodes),
+    [allTags, node, nodes]
+  )
 
   // 换了科目后，原来选的知识点可能已经不在范围内
   useEffect(() => {
@@ -241,9 +239,9 @@ export function QuestionPicker({
           title="按知识点筛选（只影响本栏候选，不写进卷面）"
         >
           <option value="">全部知识点</option>
-          {tagOptions.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.label}
+          {tagOptions.map((row) => (
+            <option key={row.tag.id} value={row.tag.id}>
+              {tagOptionLabel(row)}
             </option>
           ))}
         </select>

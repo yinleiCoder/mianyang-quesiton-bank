@@ -9,6 +9,7 @@ import Link from "next/link"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { PaperSheet } from "@/components/papers/paper-sheet"
+import { PaperBlueprint } from "@/components/papers/paper-blueprint"
 import { ApprovalFlowCanvas } from "@/components/review/approval-flow-canvas"
 import { paperFlowSteps } from "@/lib/approval-flow"
 import { Badge } from "@/components/ui/badge"
@@ -33,7 +34,7 @@ export function PaperReviewDetail({ data }) {
   const [mode, setMode] = useState(null) // 'pass' | 'return' | 'transfer'
   const [toUser, setToUser] = useState("")
 
-  const { approval, paper, snapshot, timeline, candidates, meId, canAct, canTransfer } = data
+  const { approval, paper, snapshot, blueprint, timeline, candidates, meId, canAct, canTransfer } = data
   // 转派目标不能是池里已有的人（服务端也会拦，这里先筛掉免得选了才报错）
   const transferTargets = candidates.filter((c) => !(approval.assignedUserIds ?? []).includes(c.user_id))
   // 流程图的节点数据，与题目审批共用 lib/approval-flow.js 的推导
@@ -116,6 +117,8 @@ export function PaperReviewDetail({ data }) {
           )}
         </p>
       )}
+
+      {blueprint && <PaperBlueprint data={blueprint} />}
 
       {/* 审批人视角：整卷连同答案与解析一起呈现，否则没法判断选材与配分是否合理 */}
       <div className="rounded-xl border bg-white p-6 text-black sm:p-8">

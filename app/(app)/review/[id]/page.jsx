@@ -5,7 +5,11 @@ import { createClient } from "@/lib/supabase/server"
 import { AccessDenied } from "@/components/access-denied"
 import { ReviewDetail } from "@/components/review/review-detail"
 import { PaperReviewDetail } from "@/components/papers/paper-review-detail"
-import { loadPaperVersion, loadPaperTransferCandidates } from "@/lib/paper-workbench"
+import {
+  loadPaperBlueprint,
+  loadPaperVersion,
+  loadPaperTransferCandidates,
+} from "@/lib/paper-workbench"
 import { KIND_LABELS, STAGE_LABELS } from "@/lib/review-workbench"
 import { qtypeLabel, difficultyLabel } from "@/lib/question-model"
 import { loadPeopleContacts } from "@/lib/people"
@@ -247,7 +251,7 @@ async function PaperReviewPage({ ctx, supabase, approval }) {
     snapshot = null
   }
 
-  const [tlRes, nodes, sRes] = await Promise.all([
+  const [tlRes, nodes, sRes, blueprint] = await Promise.all([
     // 同版本的全部审批行（RLS 只放行我是处理人/决策人/管理员/本校管理员/作者的那些）
     supabase
       .from("paper_approvals")
@@ -256,6 +260,8 @@ async function PaperReviewPage({ ctx, supabase, approval }) {
       .order("created_at", { ascending: true }),
     loadSubjectNodes(),
     supabase.from("schools").select("id, name"),
+    // 只读蓝图；0171 未执行/无权时返回 null，不阻断审批详情
+    loadPaperBlueprint(supabase, approval.paper_version_id),
   ])
   const timeline = tlRes.data ?? []
   const { pathOf: nodePath } = indexNodes(nodes)
@@ -309,6 +315,7 @@ async function PaperReviewPage({ ctx, supabase, approval }) {
           creatorContact: contactOf(userMap, paper.creator_id),
         },
         snapshot,
+        blueprint,
         timeline: timeline.map((t) => ({
           id: t.id,
           stage: t.stage,

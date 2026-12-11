@@ -9,6 +9,7 @@ import { toAuthIdentifier, normalizePhone, formatPhone } from "@/lib/phone"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PasswordInput } from "@/components/ui/password-input"
 import {
   Select,
   SelectContent,
@@ -237,9 +238,8 @@ export function RegisterForm({ schools, classes = [] }) {
       </div>
       <div className="grid gap-2">
         <Label htmlFor="reg-password">密码</Label>
-        <Input
+        <PasswordInput
           id="reg-password"
-          type="password"
           required
           minLength={6}
           autoComplete="new-password"
@@ -250,9 +250,8 @@ export function RegisterForm({ schools, classes = [] }) {
       </div>
       <div className="grid gap-2">
         <Label htmlFor="reg-confirm">确认密码</Label>
-        <Input
+        <PasswordInput
           id="reg-confirm"
-          type="password"
           required
           autoComplete="new-password"
           value={confirm}

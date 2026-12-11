@@ -4,16 +4,12 @@
 //
 // ⚠ 必须是 .jsx：本仓库是纯 JS 工程，出现 .tsx 会让 Next 生成不带 paths 的 tsconfig.json，
 // 从而顶掉 jsconfig.json 的 `@/*` 映射（见 app/(app)/loading.jsx 的说明）。
-import { LottieIllustration } from "@/components/lottie-illustration"
-
+//
+// 2026-12-11：骨架屏与小猫 Lottie 不同时出现（用户口径），这里只留骨架。
 export default function AuthLoading() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true" aria-live="polite">
       <span className="sr-only">加载中</span>
-      <LottieIllustration
-        src="/lottie/waiting.json"
-        className="mx-auto h-16 w-36"
-      />
       <div className="space-y-2">
         <div className="mx-auto h-7 w-32 animate-pulse rounded-md bg-muted" />
         <div className="mx-auto h-4 w-56 max-w-full animate-pulse rounded-md bg-muted" />

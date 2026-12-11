@@ -40,6 +40,7 @@ import { EmptyState } from "@/components/empty-state"
 import { TreePicker } from "@/components/admin/tree-picker"
 import { MaterialCard } from "@/components/materials/material-card"
 import { MaterialUploadDialog } from "@/components/materials/material-upload-dialog"
+import { MaterialEditDialog } from "@/components/materials/material-edit-dialog"
 import { PageJump } from "@/components/page-jump"
 import { Loader2Icon, UploadIcon } from "lucide-react"
 
@@ -52,6 +53,7 @@ export function MaterialsManager({ rows, total, page, pageSize, nodes, caller })
   const [uploading, setUploading] = useState(false)
   const [picking, setPicking] = useState(false)
   const [deleting, setDeleting] = useState(null)
+  const [editing, setEditing] = useState(null)
   const [busy, setBusy] = useState(false)
   // 关键词是受控输入，先落在本地，按回车或点「筛选」才写进 URL ——
   // 每敲一个字就发一次请求既费流量又会让列表乱跳（bank_filter_sheet 的草稿模式同款取舍）
@@ -225,6 +227,8 @@ export function MaterialsManager({ rows, total, page, pageSize, nodes, caller })
                 nodes={nodes}
                 // 作者本人或管理员才能改；RLS 与 RPC 里也各判一次，这里只是别把按钮画给人看
                 canManage={caller.isAdmin || m.creator_id === caller.userId}
+                busy={busy}
+                onEdit={setEditing}
                 onDelete={setDeleting}
                 onTogglePublish={togglePublish}
               />
@@ -286,11 +290,25 @@ export function MaterialsManager({ rows, total, page, pageSize, nodes, caller })
             <AlertDialogFooter>
               <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
               <AlertDialogAction disabled={busy} onClick={confirmDelete}>
-                确认删除
+                {busy && <Loader2Icon className="size-4 animate-spin" />}
+                {busy ? "正在删除…" : "确认删除"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+      )}
+
+      {editing && (
+        <MaterialEditDialog
+          material={editing}
+          open
+          onOpenChange={(v) => !v && setEditing(null)}
+          nodes={nodes}
+          onSaved={() => {
+            setEditing(null)
+            router.refresh()
+          }}
+        />
       )}
     </div>
   )

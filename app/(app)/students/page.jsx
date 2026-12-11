@@ -14,7 +14,7 @@ import {
   parseStudentFilters,
   studentQueryString,
 } from "@/lib/students"
-import { loadSchools } from "@/lib/reference-data"
+import { loadCities, loadSchools } from "@/lib/reference-data"
 import { AccessDenied } from "@/components/access-denied"
 import { PageHeader } from "@/components/page-header"
 import { EmptyState } from "@/components/empty-state"
@@ -37,11 +37,14 @@ export default async function StudentsPage({ searchParams }) {
   }
 
   const supabase = await createClient()
-  const { classId, onlyUnassigned, kw, page } = parseStudentFilters((await searchParams) ?? {})
+  const { classId, cityId, schoolId, onlyUnassigned, kw, page } = parseStudentFilters(
+    (await searchParams) ?? {}
+  )
 
-  const [classRes, schools] = await Promise.all([
+  const [classRes, schools, cities] = await Promise.all([
     loadMyClassOptions(supabase),
     ctx.isAdmin ? loadSchools() : Promise.resolve([]),
+    ctx.isAdmin ? loadCities(supabase).catch(() => []) : Promise.resolve([]),
   ])
   const classes = classRes.classes ?? []
 
@@ -64,6 +67,8 @@ export default async function StudentsPage({ searchParams }) {
 
   const { rows, total, error } = await loadStudentRoster(supabase, {
     classId: classId || null,
+    cityId: cityId || null,
+    schoolId: schoolId || null,
     onlyUnassigned,
     keyword: kw,
     page,
@@ -72,7 +77,7 @@ export default async function StudentsPage({ searchParams }) {
   // 装载失败要抛出交给错误边界，而不是渲染成空列表 —— 空列表会被读成"这个班没人"。
   if (error) throw error
 
-  const filterValue = { classId, onlyUnassigned, kw }
+  const filterValue = { classId, cityId, schoolId, onlyUnassigned, kw }
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const hrefFor = (p) => {
     const qs = studentQueryString(filterValue, p)
@@ -96,6 +101,7 @@ export default async function StudentsPage({ searchParams }) {
         rows={rows ?? []}
         classes={classes}
         schools={schools}
+        cities={cities}
         filters={filterValue}
         caller={{
           isAdmin: ctx.isAdmin,

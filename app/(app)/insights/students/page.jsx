@@ -8,7 +8,7 @@
 import { Suspense } from "react"
 import { requireUser } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
-import { loadSubjectNodes } from "@/lib/reference-data"
+import { loadCities, loadSchools, loadSubjectNodes } from "@/lib/reference-data"
 import { loadMyClassOptions } from "@/lib/students"
 import {
   DEFAULT_CLASS_DAYS,
@@ -42,10 +42,12 @@ export default async function StudentsInsightsPage({ searchParams }) {
 
   const filters = parseInsightFilters((await searchParams) ?? {}, DEFAULT_CLASS_DAYS)
   const supabase = await createClient()
-  const [classRes, nodes, tagRes] = await Promise.all([
+  const [classRes, nodes, tagRes, cities, allSchools] = await Promise.all([
     loadMyClassOptions(supabase),
     loadSubjectNodes(),
     loadTagOptions(supabase),
+    loadCities(supabase).catch(() => []),
+    loadSchools().catch(() => []),
   ])
   if (classRes.error) throw classRes.error
 
@@ -53,18 +55,39 @@ export default async function StudentsInsightsPage({ searchParams }) {
   const classes = (classRes.classes ?? []).map((c) => ({
     id: c.class_id,
     name: c.class_name,
+    schoolId: c.school_id, // 市→学校→班级级联的中间层
   }))
+  const schoolCity = new Map((allSchools ?? []).map((s) => [s.id, s.city_id]))
+
+  // 市/学校默认值：URL 优先；缺省时从当前班级反推（班级是这一页的主轴）。
+  let cityId = filters.cityId
+  let schoolId = filters.schoolId
+  const filteredClass = classes.find((c) => c.id === filters.classId)
+  if (!schoolId && filteredClass) schoolId = filteredClass.schoolId
+  if (!cityId && schoolId) cityId = schoolCity.get(schoolId) ?? ""
+
+  const pool = classes.filter(
+    (c) =>
+      (!cityId || schoolCity.get(c.schoolId) === cityId) &&
+      (!schoolId || c.schoolId === schoolId)
+  )
+  const classId = pool.some((c) => c.id === filters.classId)
+    ? filters.classId
+    : (pool[0]?.id ?? "")
+  if (classId) {
+    const current = classes.find((c) => c.id === classId)
+    if (current) {
+      schoolId = current.schoolId
+      cityId = schoolCity.get(current.schoolId) ?? cityId
+    }
+  }
+
   const tags = tagRes.data ?? []
   const scopedTags = tagsInScope(tags, filters.nodeId, nodes)
   const tagId =
     tagRes.data && filters.tagId && !scopedTags.some((t) => t.id === filters.tagId)
       ? ""
       : filters.tagId
-
-  // URL 里的 class 不在可见范围（或没带）时落第一个班。班级是这一页的主轴，不能空着。
-  const classId = classes.some((c) => c.id === filters.classId)
-    ? filters.classId
-    : (classes[0]?.id ?? "")
 
   // ⚠ 关键顺序：promise 必须在进入 <Suspense> 之前创建。见文件头。
   const promise = classId
@@ -81,6 +104,8 @@ export default async function StudentsInsightsPage({ searchParams }) {
     nodeId: filters.nodeId,
     tagId,
     days: filters.days,
+    cityId,
+    schoolId,
   })
 
   return (
@@ -95,7 +120,16 @@ export default async function StudentsInsightsPage({ searchParams }) {
         classes={classes}
         nodes={nodes}
         tags={tags}
-        value={{ classId, nodeId: filters.nodeId, tagId, days: filters.days }}
+        cities={cities}
+        schools={allSchools}
+        value={{
+          classId,
+          nodeId: filters.nodeId,
+          tagId,
+          days: filters.days,
+          cityId,
+          schoolId,
+        }}
       />
 
       {!classId ? (

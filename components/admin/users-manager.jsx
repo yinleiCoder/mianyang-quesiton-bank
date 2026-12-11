@@ -113,6 +113,8 @@ export function UsersManager({
   const [assignments, setAssignments] = useState(initialAssignments)
   const [nodes, setNodes] = useState(initialNodes)
   const [q, setQ] = useState("")
+  const [cityFilter, setCityFilter] = useState("ALL")
+  const [schoolFilter, setSchoolFilter] = useState("ALL")
 
   const schoolMap = useMemo(() => new Map(schools.map((s) => [s.id, s])), [schools])
   const schoolAdmins = useMemo(
@@ -120,17 +122,38 @@ export function UsersManager({
     [roleRows]
   )
 
+  const cityOptions = useMemo(() => {
+    const m = new Map()
+    for (const s of schools ?? []) {
+      if (s.cities?.id) m.set(s.cities.id, s.cities.name)
+    }
+    return [...m.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), "zh-Hans-CN"))
+  }, [schools])
+
+  const schoolOptions = useMemo(
+    () =>
+      (schools ?? []).filter((s) => cityFilter === "ALL" || s.city_id === cityFilter),
+    [schools, cityFilter]
+  )
+
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase()
-    if (!s) return users
-    return users.filter(
-      (u) =>
+    return users.filter((u) => {
+      if (cityFilter !== "ALL" && schoolMap.get(u.school_id)?.city_id !== cityFilter) {
+        return false
+      }
+      if (schoolFilter !== "ALL" && u.school_id !== schoolFilter) return false
+      if (!s) return true
+      return (
         u.name?.toLowerCase().includes(s) ||
         u.email?.toLowerCase().includes(s) ||
         // 手机号也得能搜到 —— 学生大多只有手机号，管理员拿到的名单往往就是号码
         u.phone?.toLowerCase().includes(s)
-    )
-  }, [users, q])
+      )
+    })
+  }, [users, q, cityFilter, schoolFilter, schoolMap])
 
   // 重查全量展示数据（与页面 SSR 同一装载函数；查询失败的字段保留旧值）
   async function refetchAll() {
@@ -171,16 +194,54 @@ export function UsersManager({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="relative w-full max-w-xs">
-          <SearchIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            className="pl-9"
-            placeholder="搜索姓名或邮箱"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full max-w-xs">
+            <SearchIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="pl-9"
+              placeholder="搜索姓名或邮箱"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+          {caller.isAdmin && (
+            <>
+              <Select
+                value={cityFilter}
+                onValueChange={(v) => {
+                  setCityFilter(v)
+                  setSchoolFilter("ALL")
+                }}
+              >
+                <SelectTrigger className="h-9 w-36">
+                  <SelectValue placeholder="全部市" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">全部市</SelectItem>
+                  {cityOptions.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={schoolFilter} onValueChange={setSchoolFilter}>
+                <SelectTrigger className="h-9 w-44">
+                  <SelectValue placeholder="全部学校" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">全部学校</SelectItem>
+                  {schoolOptions.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </>
+          )}
         </div>
-        <p className="text-sm text-muted-foreground">共 {users.length} 位用户</p>
+        <p className="text-sm text-muted-foreground">共 {filtered.length} 位用户</p>
       </div>
       <div className="rounded-xl border">
         <Table>

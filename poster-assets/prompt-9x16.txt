@@ -1,0 +1,15 @@
+Create a vertical 9:16 Chinese marketing poster promoting a mobile study app for a vocational-education question-bank platform. Use Picture 1 (图1) as the official brand logo, Picture 2 (图2) as the Android app home screen, Picture 3 (图3) as the Windows client practice screen. Render the screens inside the device mockups exactly as they appear in those pictures, and reuse the logo mark from Picture 1 unchanged (same rounded-square geometry, same colors, no redrawing, no extra letters inside the mark).
+
+Build the poster as a clean, top-to-bottom layout on a soft cream-to-pale-mint gradient background with generous white space, flat vector style, crisp soft shadows, and subtle geometric rounded shapes that echo the logo.
+
+1. Top header row, left aligned: the logo mark from Picture 1, then beside it the bold deep-navy wordmark "职教高考联盟", and under the wordmark a smaller steel-blue line "多校共建 · 全市共享".
+
+2. Hero headline, centered, deep navy, very large and bold: "把题库装进口袋". Directly below it in steel blue, medium size: "网页出题，软件刷题". Under that one small grey line: "教师 AI 出题入库，学生在 Android 与 Windows 双端刷题背题".
+
+3. Middle showcase area: one large modern Android smartphone mockup with a dark rounded frame and a slight tilt, its screen showing exactly the screen in Picture 2; behind and to the right, a smaller tilted laptop-screen card whose display shows exactly the screen in Picture 3. Below the devices, six small rounded pill labels arranged in two neat rows of three, reading "刷题" "背题" "错题本" and "收藏" "学情" "科学刷题", in pale mint and steel blue with thin borders.
+
+4. Lower area: two white rounded cards stacked vertically with a clear gap between them, each card holding one large empty QR-code placeholder square on the left and its caption on the right, vertically centered. Each placeholder is an empty white square with rounded corners and a thin dashed grey outline, with the small light-grey Chinese text "二维码" centered inside; each square stays completely empty of any QR pattern, dots, modules or codes, so real QR codes can be placed there later. The upper card's caption: bold navy "Windows 客户端" with a smaller grey line "扫码下载 · Windows 10/11 64 位"; the lower card's caption: bold navy "Android 客户端" with a smaller grey line "扫码下载 · Android 8.0 及以上".
+
+5. Bottom footer band in solid deep navy, with centered small white text: "myquiz.cn · 客户端与网页端账号通用，无需单独注册".
+
+Palette: deep navy #2C3942, steel blue #486F8C, beige #F2DAC2, pale mint #E5EEED and #CCDEDE, white. The poster should read as a polished, modern, professional Chinese app-promotion poster, with all Chinese characters rendered sharply, legibly and correctly spelled, and a balanced, uncluttered composition.

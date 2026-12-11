@@ -14,6 +14,16 @@ import { EmptyState } from "@/components/empty-state"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   CheckCircle2Icon,
   ClipboardListIcon,
@@ -22,10 +32,13 @@ import {
   PenLineIcon,
   PlusIcon,
   RefreshCwIcon,
+  SearchIcon,
   SendIcon,
   Trash2Icon,
   Undo2Icon,
+  XIcon,
 } from "lucide-react"
+import { Input } from "@/components/ui/input"
 
 // 在流版本的状态（与行内 kind 同源：有在流版本看它，否则看展示状态）
 const workingKind = (r) => r.working?.status ?? r.displayState
@@ -64,13 +77,6 @@ const CONFIRM_TEXT = {
     action: "确认删除",
     busy: "正在删除…",
   },
-  offline: {
-    title: "申请下线这道题？",
-    desc: () =>
-      "下线需经教研组长审批。通过后题目从共享题库撤下、全市教师不再可见；审批期间题目照常在用。",
-    action: "确认申请下线",
-    busy: "正在提交申请…",
-  },
   restore: {
     title: "申请恢复上线？",
     desc: () =>
@@ -84,7 +90,9 @@ export function MyQuestions({ initialRows, initialFilter = "all", publishableIds
   const router = useRouter()
   const [rows, setRows] = useState(initialRows)
   const [filter, setFilter] = useState(initialFilter)
+  const [q, setQ] = useState("") // 题干搜索（本地过滤，行已全量加载）
   const [pending, setPending] = useState(null) // {kind, row}
+  const [offlining, setOfflining] = useState(null) // 直接下线：{ row }
   // 正在操作的行 id：单布尔会让整列表所有行一起转圈、一起禁用
   const [busyId, setBusyId] = useState(null)
   // 批量动作：{ kind: "submit"（提交我名下可提交的题）| "publish"（通过待我入库的任务）, ids }
@@ -144,10 +152,6 @@ export function MyQuestions({ initialRows, initialFilter = "all", publishableIds
       retract: { fn: "retract_question", arg: { p_version_id: row.working?.id } },
       restoreVersion: { fn: "restore_retracted_question", arg: { p_version_id: row.latest?.id } },
       delete: { fn: "delete_question_draft", arg: { p_question_id: qid } },
-      offline: {
-        fn: "request_question_state_change",
-        arg: { p_question_id: qid, p_offline: true },
-      },
       restore: {
         fn: "request_question_state_change",
         arg: { p_question_id: qid, p_offline: false },
@@ -174,10 +178,11 @@ export function MyQuestions({ initialRows, initialFilter = "all", publishableIds
         retract: "已撤回",
         restoreVersion: "已恢复为草稿，可以继续修改",
         delete: "已删除",
-        offline: "下线申请已提交，等待教研组长审批",
         restore: "恢复申请已提交，等待教研组长审批",
       }[kind])
       await refresh()
+      // 让布局重算侧栏角标（审核中数量）——刷新保留客户端筛选，不会把页面打回默认
+      router.refresh()
       // 撤回/恢复之后版本回到 draft：留在「审核中」页签会让这一行凭空消失，
       // 老师会以为题丢了。切到草稿页签，行和它的「编辑 / 提交审核」就在眼前。
       if (kind === "retract" || kind === "restoreVersion") setFilter("draft")
@@ -225,9 +230,9 @@ export function MyQuestions({ initialRows, initialFilter = "all", publishableIds
       } else {
         // 只有通过的才摘掉：失败的点开还能看到原因
         setProcessed((prev) => [...prev, ...ids.filter((id) => !failedIds.has(id))])
-        // 侧栏「审批收件箱」的待办角标要跟着减；本页行数据是自己的题，不受影响
-        router.refresh()
       }
+      // 让布局重算角标（批量提交的审核中数 / 批量入库的待办数）
+      router.refresh()
       const label = kind === "submit" ? "提交" : "入库"
       const text = bulkResultMessage(label, ok, failed)
       if (failed.length > 0) toast.warning(text)
@@ -248,10 +253,15 @@ export function MyQuestions({ initialRows, initialFilter = "all", publishableIds
     return c
   }, [rows])
 
-  const shown = useMemo(
-    () => rows.filter((r) => (WORKBENCH_FILTERS.find((f) => f.key === filter) ?? WORKBENCH_FILTERS[0]).match(r.displayState)),
-    [rows, filter]
-  )
+  const shown = useMemo(() => {
+    const match = WORKBENCH_FILTERS.find((f) => f.key === filter) ?? WORKBENCH_FILTERS[0]
+    const keyword = q.trim().toLowerCase()
+    return rows.filter(
+      (r) =>
+        match.match(r.displayState) &&
+        (!keyword || String(r.summary ?? "").toLowerCase().includes(keyword))
+    )
+  }, [rows, filter, q])
 
   // 批量提交的范围 = **当前筛选下看得见的那几道**（与导入页的「全部保留 / 本页全不选」同规矩）：
   // 按钮上的数字必须等于按下去会发生的事，否则筛到「已退回」却提交了全部草稿，没人预料得到。
@@ -282,6 +292,25 @@ export function MyQuestions({ initialRows, initialFilter = "all", publishableIds
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <span className="relative block">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="搜索题干…"
+              className="h-9 w-44 pl-8 pr-7"
+            />
+            {q && (
+              <button
+                type="button"
+                aria-label="清除搜索"
+                onClick={() => setQ("")}
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <XIcon className="size-3.5" />
+              </button>
+            )}
+          </span>
           {/* 待我入库的任务（市级专家账号）：与「一键提交审核」并列，都挨着出题。
               0 道时整块不渲染——组长/教师恒为 0，不会看到一个按不动的按钮 */}
           {cityIds.length > 0 && (
@@ -323,7 +352,7 @@ export function MyQuestions({ initialRows, initialFilter = "all", publishableIds
         />
       ) : shown.length === 0 ? (
         <div className="rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">
-          该状态下暂无题目
+          {q.trim() ? `没有匹配「${q.trim()}」的题目` : "该状态下暂无题目"}
         </div>
       ) : (
         <div className="space-y-2">
@@ -332,7 +361,9 @@ export function MyQuestions({ initialRows, initialFilter = "all", publishableIds
               key={r.question.id}
               row={r}
               busy={busyId === r.question.id}
-              onAction={(kind) => setPending({ kind, row: r })}
+              onAction={(kind) =>
+                kind === "offline" ? setOfflining({ row: r }) : setPending({ kind, row: r })
+              }
             />
           ))}
         </div>
@@ -374,7 +405,89 @@ export function MyQuestions({ initialRows, initialFilter = "all", publishableIds
           onClose={() => setPending(null)}
         />
       )}
+
+      {offlining && (
+        <OfflineQuestionDialog
+          row={offlining.row}
+          onClose={() => setOfflining(null)}
+          onDone={async () => {
+            await refresh()
+            router.refresh()
+          }}
+        />
+      )}
     </div>
+  )
+}
+
+// 直接下线（0167）：作者/审题人/同科目专家/学校管理员可写理由后立即下线，
+// 不再走教研组长审批。作者改版入库时自动恢复上线。
+function OfflineQuestionDialog({ row, onClose, onDone }) {
+  const [note, setNote] = useState("")
+  const [busy, setBusy] = useState(false)
+
+  async function submit() {
+    const text = note.trim()
+    if (busy || !text) return
+    setBusy(true)
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.rpc("take_question_offline", {
+        p_question_id: row.question.id,
+        p_note: text,
+        p_report_id: null,
+      })
+      if (error) {
+        toast.error(error.message)
+        return
+      }
+      toast.success("已下线；作者可发起改版，新版本入库后自动恢复上线")
+      onClose()
+      await onDone?.()
+    } catch (err) {
+      toast.error(err?.message ?? "下线失败，请稍后重试")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <div className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>下线这道题？</DialogTitle>
+            <DialogDescription>
+              下线立即生效：题目从共享题库撤下，学生不会再练到。题目会回到你的「已下线」列表，
+              可发起改版，新版本审批通过后自动恢复上线。
+            </DialogDescription>
+          </DialogHeader>
+          <p className="rounded-lg border bg-muted/40 p-3 text-sm">
+            {row.summary || "（题干为空）"}
+          </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="my-offline-note">下线理由</Label>
+            <Textarea
+              id="my-offline-note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              minRows={3}
+              maxLength={500}
+              placeholder="例如：答案有误，已核对，先下线整改。"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose} disabled={busy}>
+              取消
+            </Button>
+            <Button disabled={busy || !note.trim()} onClick={submit}>
+              {busy && <Loader2Icon className="size-4 animate-spin" />}
+              确认下线
+            </Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -499,7 +612,7 @@ function Row({ row, onAction, busy }) {
             <Button
               size="sm"
               variant="outline"
-              title="申请下线：经教研组长审批后从共享题库撤下"
+              title="直接下线：写理由后立即从共享题库撤下（不经过教研组长审批）"
               onClick={() => onAction("offline")}
               disabled={busy}
             >
@@ -507,15 +620,21 @@ function Row({ row, onAction, busy }) {
             </Button>
           )}
           {offlineIdle && (
-            <Button
-              size="sm"
-              variant="outline"
-              title="申请恢复：经教研组长审批后重新对全市可见"
-              onClick={() => onAction("restore")}
-              disabled={busy}
-            >
-              <RefreshCwIcon className="size-3.5" /> 恢复上线
-            </Button>
+            <>
+              {/* 专家/作者直接下线后，作者要能改版整改；0084 起 create_edit_draft 允许下线题改版 */}
+              <Button size="sm" variant="secondary" nativeButton={false} render={<Link href={reviseHref} />}>
+                <RefreshCwIcon className="size-3.5" /> 改版
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                title="申请恢复：经教研组长审批后重新对全市可见；若作者本人是组长则自动通过"
+                onClick={() => onAction("restore")}
+                disabled={busy}
+              >
+                恢复上线
+              </Button>
+            </>
           )}
           {row.canDelete && (
             <Button size="sm" variant="ghost" onClick={() => onAction("delete")} disabled={busy}>

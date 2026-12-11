@@ -3,11 +3,12 @@
 // 审批收件箱：我的待办（组长/专家环节统一）→ 处理入口到详情页；管理员多一个"管理"页签（可看全任务/待指派）。
 // 待办上另有两种批量通过（详见 lib/bulk-rpc.js 的逐条策略）：
 //   市级专家「一键入库」（city 环节，通过即入库）与教研组长「一键流转」（group 环节，通过仅转给专家）。
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
+import { loadMoreDecided } from "@/lib/actions/review"
 import { approvalStateChip } from "@/lib/admin-records"
 import { fmtDateTime24 } from "@/lib/format"
 import { bulkResultMessage, progressReporter, runEachRpc } from "@/lib/bulk-rpc"
@@ -17,7 +18,7 @@ import { EmptyState } from "@/components/empty-state"
 import { PandaIllustration } from "@/components/panda-illustration"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Reveal } from "@/components/ui/reveal"
-import { ArrowRightIcon, CheckCircle2Icon, CircleSlash2Icon, InboxIcon, RotateCcwIcon } from "lucide-react"
+import { ArrowRightIcon, CheckCircle2Icon, CircleSlash2Icon, InboxIcon, Loader2Icon, RotateCcwIcon } from "lucide-react"
 
 // 批量通过的两个口径。语义不同（入库 vs 只是流转），所以是两个按钮、两次确认，绝不合并：
 // 组长环节按错一下就把全市可见的内容发出去了，这个误操作代价必须由确认文案挡住。
@@ -46,7 +47,9 @@ const BULK_KINDS = {
 
 export function ReviewInbox({
   mineRows,
-  decidedRows,
+  decidedRows = [],
+  decidedTotal = 0,
+  decidedPageSize = 30,
   manageRows,
   canManage,
   publishableIds = [],
@@ -54,6 +57,31 @@ export function ReviewInbox({
 }) {
   const router = useRouter()
   const [tab, setTab] = useState("mine")
+  // 已处理的分页：首屏 N 条来自服务端，更多由 Server Action 追加
+  const [decidedExtra, setDecidedExtra] = useState([])
+  const [loadingMore, setLoadingMore] = useState(false)
+  const doneRows = [...decidedRows, ...decidedExtra]
+
+  // 服务端重查（处理了一条待办）后，首屏会换新；追加页必须清掉，否则会重复
+  useEffect(() => {
+    setDecidedExtra([])
+  }, [decidedRows])
+
+  async function loadMoreDone() {
+    if (loadingMore) return
+    setLoadingMore(true)
+    try {
+      const page = await loadMoreDecided(doneRows.length)
+      setDecidedExtra((prev) => [...prev, ...(page.rows ?? [])])
+      if ((page.rows ?? []).length === 0 && (page.total ?? 0) !== doneRows.length) {
+        toast.info("没有更多已处理记录了")
+      }
+    } catch (err) {
+      toast.error(err?.message ?? "加载失败")
+    } finally {
+      setLoadingMore(false)
+    }
+  }
   // 已批量处理掉的任务 id：以服务端为准（router.refresh() 后 prop 会换新），本页批量通过的
   // 记进 processed 摘掉——这样「别处已处理」的失败项也不会在按钮计数里阴魂不散。
   // 两种批量共用一个数组：一道题同时只处在一个环节，两边不会有交集
@@ -113,7 +141,8 @@ export function ReviewInbox({
     {
       key: "done",
       label: "已处理",
-      rows: decidedRows,
+      count: decidedTotal,
+      rows: doneRows,
       rowProps: { decided: true },
       empty: {
         icon: CheckCircle2Icon,
@@ -155,7 +184,9 @@ export function ReviewInbox({
               }`}
             >
               {t.label}
-              {t.rows.length > 0 && <span className="ml-1 opacity-70">{t.rows.length}</span>}
+              {(t.count ?? t.rows.length) > 0 && (
+                <span className="ml-1 opacity-70">{t.count ?? t.rows.length}</span>
+              )}
             </button>
           ))}
         </div>
@@ -194,6 +225,20 @@ export function ReviewInbox({
             <Row key={r.approval.id} r={r} {...current.rowProps} />
           ))}
         </Reveal>
+      )}
+
+      {tab === "done" && doneRows.length > 0 && doneRows.length < decidedTotal && (
+        <div className="pt-2 text-center">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={loadingMore}
+            onClick={loadMoreDone}
+          >
+            {loadingMore && <Loader2Icon className="size-3.5 animate-spin" />}
+            加载更多（已显示 {doneRows.length} / 共 {decidedTotal}）
+          </Button>
+        </div>
       )}
 
       {/* 批量确认（条件挂载）：进度写进确认按钮——几百条要跑一会儿 */}

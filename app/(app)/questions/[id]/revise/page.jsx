@@ -1,6 +1,5 @@
 // 发起改版：作者本人对"已入库题"以当前内容为底稿创建新版本草稿（走两级重审）。
 // 页面守卫与 create_edit_draft 收口一致；节点由原题锁定，编辑器只读展示科目路径。
-import Link from "next/link"
 import { requireUser } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
 import { AccessDenied } from "@/components/access-denied"
@@ -61,22 +60,8 @@ export default async function ReviseQuestionPage({ params }) {
     )
   }
 
-  if (question.state === "offline") {
-    return (
-      <AccessDenied
-        title="题目已下线，暂不能改版"
-        description={
-          <>
-            下线期间题目不可用。如需更新内容，请先到{" "}
-            <Link className="underline underline-offset-2" href="/questions?tab=mine">
-              我的题目
-            </Link>{" "}
-            发起「恢复上线」，通过后可再来发起改版。
-          </>
-        }
-      />
-    )
-  }
+  // 0084 起 create_edit_draft 已允许下线题改版（整改后新版本入库自动恢复上线）。
+  // 这里不再拦截；原先是陈旧页面守卫，会把「专家下线 → 作者修改」的闭环堵死。
 
   const { data: cur } = await supabase
     .from("question_versions")
@@ -108,7 +93,11 @@ export default async function ReviseQuestionPage({ params }) {
     <div className="space-y-4">
       <PageHeader
         title="发起改版"
-        description={`v${cur.version_no} 入库于 ${fmtDateTime24(cur.published_at)}。以当前入库内容为底稿创建新版本，重新走「教研组长 → 市级专家」两级审批；审批通过后自动替换上线，审批期间旧版本照常供全市使用。`}
+        description={
+          question.state === "offline"
+            ? `该题当前已下线。以 v${cur.version_no} 入库内容为底稿创建新版本，重新走「教研组长 → 市级专家」两级审批；新版本入库时自动恢复上线。`
+            : `v${cur.version_no} 入库于 ${fmtDateTime24(cur.published_at)}。以当前入库内容为底稿创建新版本，重新走「教研组长 → 市级专家」两级审批；审批通过后自动替换上线，审批期间旧版本照常供全市使用。`
+        }
       />
       <div className="rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
         归属科目：{nodePath(question.course_node_id)} · 将创建为 v{cur.version_no + 1}

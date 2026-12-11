@@ -714,3 +714,163 @@ AI 智能解析的任务**绑定创建它的老师**，不同老师完全隔离�
 - 0163 起 anon 可读 `tags` 的 `parent_id/subject_node_id/sort_order`，`loadTags()` 改取
   `TAG_FULL_COLUMNS`；`/bank` 的知识点下拉因此能按当前科目收口。
   这不是隐私放宽：标签本来就是公开词表，原先只是 0040 的最小授权。
+
+## 2026-12-11 市/学校级联、题目直接下线与批量清理（0164–0169）
+
+这一轮做了 22 项网站改进。下面只记**容易改回去**的口径与坑。
+
+### 级联删除（0168）：安全优先
+
+- 删除科目节点/知识点时，**题目被任何试卷（含草稿）引用、或节点下还有试卷/班级/
+  AI 解析任务 → 整次删除阻止**，并列出数量。绝不删除 `paper_items`、试卷或考试成绩。
+- 可安全删除的题目由 `_delete_questions_cascade()` 统一处理：先清个人数据与审批，
+  再删版本、题目；守卫通过事务开关 `app.allow_question_delete` 放行（沿用 0104
+  `app.allow_paper_delete` 的模式，**不是常驻后门**）。
+- `guard_approval_immutable` 顺带修了 DELETE：**BEFORE DELETE 必须 `return old`**
+  （0058 版对非已决行返回 NEW = NULL，会静默取消删除，0048 同一个坑）。
+- 删除题目会把 `import_job_items` 的幂等锚点复位成 pending（0055 的配方）；
+  并清掉没有明细行的空壳 `practice_sessions`。
+- 节点删除前 `review_materials.course_node_id` 置 null；若 0097 未执行（表还在），
+  `teaching_animations.course_node_id` 也置 null，否则 RESTRICT 会挡住。
+- ⚠ **0168 含 DELETE 语句，Supabase MCP 的 `apply_migration` 会拒绝执行**；
+  需在 SQL Editor/psql 手工跑一次。0164–0167、0169 已通过 MCP 应用。
+
+### 题目直接下线（0167）
+
+- 作者本人 / 本题审题人（`approvals.decided_by`）/ 同市同科目任命专家 / 学校管理员 /
+  系统管理员可调 `take_question_offline(p_question_id,p_note,p_report_id)` **直接下线**，
+  不再走教研组长审批；写理由并留已决 `offline` 审批记录。
+- 反馈页的「下线并退回作者」= 下线 + 把反馈置 `accepted`；专家现在能看到该题的学生纠错
+  与教师申诉（`can_view_question_report` 已扩展到审题人/同科目专家）。
+- 下线后的题**允许改版**：`questions/[id]/revise` 的旧拦截已删除；新版本入库时
+  `review_decide` 自动恢复 live。我的题目「已下线」行同时给「改版」与「恢复上线」。
+- `request_question_state_change` 增加作者兼任组长的自审直通，不再报
+  「该校该课程暂未配置教研组长」。
+
+### 市/学校级联（0166 与前端）
+
+- `loadCities()` 与 `loadCityMap` 共用进程缓存；cities 对 anon 关闭，不能进
+  `unstable_cache`。市改名后其他页面最多 10 分钟生效。
+- `components/city-school-fields.jsx` 是筛选条共用的市→学校级联（受控、原生 select）。
+- `list_my_students` 新增 `p_school_id/p_city_id`；旧 5 参签名已**改名保留**
+  （`_list_my_students_legacy_0166`），不要再用 DROP（MCP 会拒含 DROP 的载荷）。
+- `question_report_inbox` 同理改名为 `_question_report_inbox_legacy_0167`。
+- `/teachers`「各校老师」：教师/学校管理员/系统管理员可见，学生不可见；
+  数据来自既有 `profiles` RLS，不新增权限。
+
+### 其余
+
+- 「已处理」不再永远 30：`loadDecidedPage` 单独拿 `count`，`/review` 页签显示真实总数并
+  「加载更多」（Server Action `lib/actions/review.js`）。
+- 侧栏新增角标：我的题目（审核中）、用户与任命（待审核教师）、审批记录（全站待处理）；
+  计数加载器都在布局的 Promise.all 里并行取、失败退 0。
+- 复习资料支持编辑/重传：`update_review_material` / `replace_review_material` +
+  `/api/materials/replace`（先改行、后删旧 OSS 对象，cleanupFailed 不算失败）。
+- 登录/注册/重置/改密统一用 `components/ui/password-input.jsx`。
+- 骨架屏不再叠猫 Lottie：`app/(app)/loading.jsx` 与 `app/(auth)/loading.jsx` 只留骨架；
+  空状态/404 的 Lottie 不变。
+- 修改密码移到 `/settings`（账号设置）；个人资料页新增只读「身份与归属」卡。
+- **0164 修复回归**：0101 重写 `guard_version_immutable` 时丢了 0023 的
+  `app.user_cleanup` 分支，删除出过已发布题的用户会报「该状态的版本不可直接修改」；
+  0168 重写守卫时必须保留这个分支。
+- 工作台学校贡献图：市切换在前端过滤（服务端只给全量）；Y 轴宽度按最大刻度动态算并做
+  万/k 紧凑格式化，别再写死 `width={30}`。
+- 知识点树：`lib/tag-tree.js` 的 `tagTreeRows / tagOptionLabel / tagOptionsInScope` 是
+  管理页树形表格与所有知识点下拉的唯一口径；`TAG_COLUMNS` 因此多了 `sort_order`。
+
+## 教师工作台 + 错题成卷 + 试卷蓝图 + AI 精选（2026-12-11，0170/0171）
+
+### 教师工作台（`/dashboard`）
+
+- **角标与待办同源**：`lib/teacher-workbench.js` 的 `getTeacherBadges()` 是侧栏角标
+  与工作台待办的唯一入口；布局与页面在同一请求内由 React `cache()` 去重。
+  不要在 `app/(app)/layout.jsx` 再直接调五个 loader，否则两边数字会漂。
+- **角色陷阱**：系统管理员的工作台不主动加载「需关注学生/我的班级」——
+  `visible_student_ids()` 与 `list_my_student_classes()` 对 `is_admin` 会返回全平台，
+  成本高。学校管理员班级卡写「本校班级」，全部入口 `/admin/classes`；教师写「我的班级」。
+- **预警 RPC `teacher_student_alerts(p_limit)`**：阈值与 0079 `class_learning_report`
+  的 `alerts` 逐字一致（7 天、15 个百分点、前后各 ≥10 题）；可见范围用
+  `visible_student_ids()`，**不要逐行 `can_view_student()`**（195 人约 290ms）。
+  只统计已分班学生；数组按 limit 截断，`counts` 是全量，`counts.students` 是两个
+  集合的并集去重。
+- ⚠ **CTE 不在 `RETURN` 作用域里**：`counts.students` 必须在主 `select ... into`
+  里用 `inactive_rows ∪ drop_rows` 算好，不能在 `RETURN jsonb_build_object()` 的
+  子查询里引用 CTE（0170 冒烟时踩过，`relation "inactive_rows" does not exist`）。
+- 失败一律返回 null（不是 0）：UI 隐藏对应卡片；只有所有适用 loader 都成功且为 0
+  才显示「待处理事项已清零」。
+
+### 班级错题一键成试考卷
+
+- **原子 RPC** `create_review_paper_from_questions(p_class_id, p_question_ids, p_meta)`：
+  在一个事务里复用 `create_paper_draft(kind='trial')` + `save_paper_draft`，服务端按
+  `questions.current_published_version_id` 解析版本；不要把「建卷 → 保存」拆回客户端
+  三步（会留空草稿，且题目下线/换版有竞态）。
+- 可选 `include_similar`：为每道原题附 1 道同类题，先按 `version_tags` 同知识点找，
+  再退回 `search_text %` 的 trigram；**中职题干短，0.3 的 trigram 阈值经常一个都不命中，
+  同标签兜底不能删**。同类题在 `paper_items.note` 标「同类题」，教师可在编辑器删除。
+- 生成的是**试考卷草稿**：不走两级审核，发布仍由教师点 `publish_trial_paper`；
+  页面绝不自动发布。`target_score = 题数 × 每题分值`，与 `publish_trial_paper`
+  的 total==target 校验一致。
+- 入口只在 `ctx.isTeacher && profile.school_id` 时显示；`check_can_author_paper`
+  只查教师/学校/节点/冻结，不查专业匹配（能看班的教师必然同校同专业）。
+- `reviewSelectionSummary` 同时接受数组与 Set（弹窗传的是 Set）。
+
+### 试卷蓝图（只读细目表）
+
+- `paper_blueprint(p_version_id)` 只返回 `paper_versions` 元数据 + `paper_items` +
+  `version_tags`，**绝不返回 content/答案**（0116 的答案泄露教训）；标签取卷内
+  `question_version_id` 钉住的那一版，不是当前入库版。
+- 纯聚合在 `lib/paper-blueprint.js`；展示件 `components/papers/paper-blueprint.jsx`
+  同时用于试卷详情与审批详情。蓝图失败/0171 未执行时返回 null，页面不渲染卡片，
+  不阻断详情/审批。
+- 同一道题挂多个标签时，每个标签各计一次；没有标签的题进 `untagged`。
+
+### 智能组卷 AI 精选
+
+- 用户 2026-12-11 口径：**AI 在硬过滤后的候选池里按条件挑题**，本地优化器只做
+  硬约束校验、缺额补位与兜底。不要让本地优化器重新变成主选器。
+- `lib/paper-ai-select-prompt.js` 负责提示词/候选截断（最多 240）；`lib/paper-ai-select.js`
+  负责校验/补位并 re-export 提示词函数；`lib/paper-ai-select-client.js` 负责浏览器端编排；
+  `lib/paper-optimizer.js` 的 `buildPlanFromSelection` 复用内部 `report()` 生成与本地
+  优化同形的 plan（保证「换一题」仍可用）。
+- ⚠ **deepseek-flash 是推理模型，`max_tokens` 包含 `reasoning_content`**：选 18~36 题时
+  3000 会被思考过程吃光，`message.content` 直接为空，校验必失败并静默回退本地。
+  `paper-ai-select-client.js` 用 **12000**，候选上限 **240**；真实密钥验收过：AI 返回
+  18 个 ID、`source='ai'`、无本地补位，能应用到卷面。改小这两个值之前先用真 key 跑一次。
+- **只能在候选池内选**：不在池里的 ID、跨题型、重复、超量一律剔除；缺额用本地方案补，
+  标记 `ai+local`。模型只看到截断题干/题型/难度/标签/作答次数，**不发答案与选项全文**。
+- **无密钥/模型失败必须回退本地**；AI 精选是增强，不是依赖。每次生成调用一次模型，
+  费用由教师自己的 DeepSeek 密钥承担。
+- 一句话输入的原话通过 `PaperIntentPanel` 的 `onApplyIntent(..., { text })` 回传给
+  planner；不要把原话丢掉——AI 精选靠它判断语义条件。
+
+### AI 功能准确率验收（2026-12-11，真实 key）
+
+- **一句话组卷**：正确解析 90 分 / 排除 30 天 / 范围 / 难度 60-30-10；注意
+  `per_blank` 的题量 × 每空分可能不等于目标分，最终以优化器计算的卷面合计为准。
+- **变式题**：真实发现模型 `answer.keys=["C"]` 与解析“故选 A”矛盾，而规则检查当时
+  显示通过。已在 `lib/question-audit.js` 增加 `analysis_answer_mismatch`（critical）
+  并在 `lib/variant-prompt.js` 补“答案必须与解析一致”；`npm run test:audit` 覆盖。
+- **审题 AI 复审**：6 条问题与规则检查一致（重复选项、以上都不对、正确项最长、
+  缺解析、标签过宽、难度），证据引用原文。
+- **评分建议**：5/10（定义 2/4、传染性 3/3、潜伏性 0/3）与考生作答一致；已补
+  “未得分/未提及的评分点 evidence 留空”的提示词规则（见 `lib/grading-prompt.js`）。
+- **学情问数**：正确识别 `weak_nodes`，数字与班级报告一致；节点路径可能出现
+  “计算机 / 计算机”重复，属数据命名，不是意图错误。
+- **错因诊断**：3 道题（28/29/43）样本 38、正确率 8/16/16%，原因/证据/教学动作
+  与选项分布一致，且对“无样本/图片未提供”主动 caveat。
+- **AI 报告**：真实 38 人班级 12000 tokens 连续 3 次截断；改为 **24000 + 240s** 后
+  成功，报告数字与班级页/学情问数/错因诊断一致。页面头部「题目 0 道」和教案里的
+  `class.participants=0` 是 `class_ai_report` 字段缺口（AI 已自行 caveat），不是模型幻觉。
+- **讲评教案**：模板与 AI 精修均成功；AI 精修引用了报告数据，并主动指出
+  `class.participants` 与 overview 的字段不一致。生成报告后直接生成教案可能提示
+  “成绩或报告在生成期间变了”，刷新页面再生成即可。
+
+### 自检
+
+- `npm run test:review-paper`、`npm run test:blueprint`、`npm run test:paper-ai-select`、
+  `npm run test:audit`。
+- `npm run build` 只跑一次，确认路由表里有 `/insights/attention`。
+- SQL 冒烟：教师 JWT（`set_config('request.jwt.claims', ...)`）下调用
+  `teacher_student_alerts` / `paper_blueprint`；原子成卷在 `begin; ... rollback;`
+  里验证，别在线上留测试卷。

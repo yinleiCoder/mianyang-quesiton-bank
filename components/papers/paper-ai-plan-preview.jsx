@@ -13,13 +13,23 @@ export function PaperAiPlanPreview({ plan, busy, onSwap }) {
   if (!plan) return null
   const metrics = plan.metrics
   const itemCount = plan.sections.reduce((sum, section) => sum + section.items.length, 0)
+  const method =
+    plan.source === "ai"
+      ? "AI 精选（DeepSeek）+ 本地硬约束校验"
+      : plan.source === "ai+local"
+        ? "AI 精选 + 本地补位"
+        : "贪心 + 模拟退火（本地）"
+  const caveats = [
+    ...(plan.ai_caveats ? [plan.ai_caveats] : []),
+    ...(plan.warnings ?? []),
+  ]
 
   return (
     <div className="space-y-3">
       <DecisionCard
         title="组卷方案"
-        method="贪心 + 模拟退火（本地）"
-        decision={`${plan.sections.length} 个大题、共 ${itemCount} 题${
+        method={method}
+        decision={`${plan.ai_summary ? `${plan.ai_summary} · ` : ""}${plan.sections.length} 个大题、共 ${itemCount} 题${
           plan.feasible ? "" : "（候选不足，方案不完整）"
         }`}
         inputs={[
@@ -28,6 +38,10 @@ export function PaperAiPlanPreview({ plan, busy, onSwap }) {
           `候选 ${plan.candidates?.length ?? "—"} 道`,
         ]}
         factors={[
+          {
+            label: "选题来源",
+            value: plan.source === "ai" ? "AI 精选" : plan.source === "ai+local" ? "AI + 本地补位" : "本地优化",
+          },
           {
             label: "总分 / 目标",
             value: `${metrics.total_score}${metrics.target_score ? ` / ${metrics.target_score}` : ""}`,
@@ -47,8 +61,8 @@ export function PaperAiPlanPreview({ plan, busy, onSwap }) {
         ]}
         confidence={plan.feasible ? 0.9 : 0.4}
         caveats={
-          plan.warnings?.length > 0
-            ? plan.warnings
+          caveats.length > 0
+            ? caveats
             : "方案只是草稿；保存前请逐题核对，最近用过的题已被降权"
         }
       />

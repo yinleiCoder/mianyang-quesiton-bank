@@ -123,7 +123,11 @@ export default async function ClassReportPage({ params, searchParams }) {
       <ExamResultsPanel results={examsRes.results} classId={id} />
       <ClassLearningProfileCard classId={id} />
       <ParticipationPanel report={report} />
-      <WeaknessPanel report={report} nodes={nodes ?? []} />
+      <WeaknessPanel
+        report={report}
+        nodes={nodes ?? []}
+        canCreatePaper={Boolean(ctx.isTeacher && ctx.profile?.school_id)}
+      />
       <AskData classId={id} className={info.name ?? ""} nodes={nodes ?? []} />
       <AlertsPanel report={report} />
       <StudentTable rows={rosterRes.rows ?? []} />

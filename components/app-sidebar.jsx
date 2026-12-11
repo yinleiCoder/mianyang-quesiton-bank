@@ -57,6 +57,7 @@ import {
   PenToolIcon,
   ScrollTextIcon,
   Settings2Icon,
+  SettingsIcon,
   SparklesIcon,
   TagsIcon,
   CircleUserRoundIcon,
@@ -78,6 +79,9 @@ function useNavItems(
   openReports = 0,
   openPaperTasks = 0,
   openGrading = 0,
+  openTeacherReviews = 0,
+  openMyQuestions = 0,
+  openAllReviews = 0,
 ) {
   // 侧栏共五组（自上而下）：导航 / AI与科技教育 / 管理台 / 我的工作 / 软件架构讲解。
   // 分组口径（2026-11-05 用户定）：
@@ -108,6 +112,11 @@ function useNavItems(
             badge: openReports,
           },
         ]
+      : []),
+    // 各校老师（2026-12-11）：市→学校级联的教师名录，方便跨校联系。
+    // 学生不可见（学生端不需要教师联系方式）；教师/学校管理员/系统管理员可见。
+    ...(isTeacher || isSchoolAdmin || isAdmin
+      ? [{ title: "各校老师", url: "/teachers", icon: UsersIcon }]
       : []),
     { title: "题库", url: "/bank", icon: LibraryBigIcon },
     // 组卷库对所有登录用户可见（与题库同口径：已入库试卷全市共享，学生也能看）。
@@ -165,7 +174,7 @@ function useNavItems(
   const work = [
     // 「我的题目」为教师专属（学生与待审核教师无出题权限，不显示入口）
     ...(isTeacher
-      ? [{ title: "我的题目", url: "/questions", icon: FileTextIcon }]
+      ? [{ title: "我的题目", url: "/questions", icon: FileTextIcon, badge: openMyQuestions }]
       : []),
     // 阅卷队列（2026-11-05）：入口以前只藏在「试卷详情 → 阅卷」里，教师得先知道
     // 是哪份卷子；学生一交卷也没有任何地方汇总"还有几场没批"。
@@ -188,7 +197,7 @@ function useNavItems(
     // 审批记录 / 审计日志：2026-11-05 从「管理台」挪到「我的工作」。
     ...(isAdmin
       ? [
-          { title: "审批记录", url: "/admin/reviews", icon: ListChecksIcon },
+          { title: "审批记录", url: "/admin/reviews", icon: ListChecksIcon, badge: openAllReviews },
           { title: "审计日志", url: "/admin/audit", icon: ScrollTextIcon },
         ]
       : []),
@@ -208,6 +217,7 @@ function useNavItems(
       title: isAdmin ? "用户与任命" : "本校用户与任命",
       url: "/admin/users",
       icon: UsersIcon,
+      badge: openTeacherReviews,
     });
     // 班级建设：与系统管理员的「科目树维护」（专业建设）并列，各管一层
     admin.push({ title: "班级管理", url: "/admin/classes", icon: UsersRoundIcon });
@@ -315,6 +325,9 @@ export function AppSidebar({
   openReports = 0,
   openPaperTasks = 0,
   openGrading = 0,
+  openTeacherReviews = 0,
+  openMyQuestions = 0,
+  openAllReviews = 0,
 }) {
   const pathname = usePathname();
   const { isMobile } = useSidebar();
@@ -336,6 +349,9 @@ export function AppSidebar({
     openReports,
     openPaperTasks,
     openGrading,
+    openTeacherReviews,
+    openMyQuestions,
+    openAllReviews,
   );
 
   // 身份标签（角色可重叠；身份=学生/教师待审核/教师，见 0025）——文案见 lib/roles.js
@@ -506,6 +522,10 @@ export function AppSidebar({
                 <DropdownMenuItem render={<Link href="/profile" />}>
                   <CircleUserRoundIcon />
                   个人资料
+                </DropdownMenuItem>
+                <DropdownMenuItem render={<Link href="/settings" />}>
+                  <SettingsIcon />
+                  账号设置
                 </DropdownMenuItem>
                 {/* 客户端下载页是公开页：学生没账号也能拿到安装包，老师在这里顺手转发 */}
                 <DropdownMenuItem render={<Link href="/download" />}>

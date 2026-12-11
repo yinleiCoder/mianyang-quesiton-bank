@@ -4,13 +4,20 @@
 import Link from "next/link"
 import { requireUser, getAuthContext } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
-import { loadPaperVersion, loadPaperHealth, HEALTH_LABEL, paperStatusChip } from "@/lib/paper-workbench"
+import {
+  loadPaperBlueprint,
+  loadPaperHealth,
+  loadPaperVersion,
+  HEALTH_LABEL,
+  paperStatusChip,
+} from "@/lib/paper-workbench"
 import { loadSchools, loadSubjectNodes } from "@/lib/reference-data"
 import { indexNodes } from "@/lib/subject-nodes"
 import { loadPeople } from "@/lib/people"
 import { fmtDate } from "@/lib/format"
 import { round2 } from "@/lib/paper-units"
 import { PaperSheet } from "@/components/papers/paper-sheet"
+import { PaperBlueprint } from "@/components/papers/paper-blueprint"
 import { ExportPdfButton } from "@/components/papers/export-pdf-button"
 import { PaperActions } from "@/components/papers/paper-actions"
 import { PaperRevisionActions } from "@/components/papers/paper-revision-actions"
@@ -60,7 +67,10 @@ export default async function PaperDetailPage({ params }) {
   // 学校名单先取（走缓存，命中时零往返），再把它传给 loadPeople ——
   // 否则 loadPeople 内部会为同样那几行再查一次（见 lib/people.js 文件头）。
   const schools = await loadSchools()
-  const [snapshot, health, nodes, people, canGradeRes, inFlightRes, attemptRes] = await Promise.all([
+  // 蓝图是教师/审批人的命题检查工具；学生不加载也不渲染。
+  const canSeeBlueprint =
+    ctx.isTeacher || ctx.isAdmin || ctx.isSchoolAdmin || ctx.isApprover
+  const [snapshot, health, nodes, people, canGradeRes, inFlightRes, attemptRes, blueprint] = await Promise.all([
     loadPaperVersion(supabase, versionId),
     loadPaperHealth(supabase, versionId),
     loadSubjectNodes(),
@@ -91,6 +101,8 @@ export default async function PaperDetailPage({ params }) {
       .from("exam_attempts")
       .select("id", { count: "exact", head: true })
       .eq("paper_id", id),
+    // 只读蓝图；0171 未执行/无权时返回 null，不阻断详情页
+    canSeeBlueprint ? loadPaperBlueprint(supabase, versionId) : Promise.resolve(null),
   ])
   const { pathOf } = indexNodes(nodes)
   const chip = paperStatusChip(snapshot.status, paper.kind)
@@ -316,6 +328,8 @@ export default async function PaperDetailPage({ params }) {
           </p>
         </div>
       )}
+
+      {canSeeBlueprint && blueprint && <PaperBlueprint data={blueprint} />}
 
       {/* 从本页直接 Ctrl+P 时也按 A4 卷面印：去掉卡片边框与内边距（专用打印路由见 /print/paper） */}
       <div className="rounded-xl border bg-white p-6 text-black sm:p-8 print:rounded-none print:border-0 print:p-0">

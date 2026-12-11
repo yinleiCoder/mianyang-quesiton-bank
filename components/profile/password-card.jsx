@@ -5,8 +5,8 @@ import { createClient } from "@/lib/supabase/client"
 import { translateAuthError } from "@/lib/auth-errors"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PasswordInput } from "@/components/ui/password-input"
 import { Loader2Icon } from "lucide-react"
 
 /**
@@ -86,9 +86,8 @@ export function PasswordCard({ email }) {
         <form onSubmit={handleSubmit} className="grid gap-4">
           <div className="grid gap-2">
             <Label htmlFor="pw-current">当前密码</Label>
-            <Input
+            <PasswordInput
               id="pw-current"
-              type="password"
               autoComplete="current-password"
               value={current}
               onChange={(e) => setCurrent(e.target.value)}
@@ -97,9 +96,8 @@ export function PasswordCard({ email }) {
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="grid gap-2">
               <Label htmlFor="pw-new">新密码</Label>
-              <Input
+              <PasswordInput
                 id="pw-new"
-                type="password"
                 autoComplete="new-password"
                 value={next}
                 onChange={(e) => setNext(e.target.value)}
@@ -107,9 +105,8 @@ export function PasswordCard({ email }) {
             </div>
             <div className="grid gap-2">
               <Label htmlFor="pw-confirm">确认新密码</Label>
-              <Input
+              <PasswordInput
                 id="pw-confirm"
-                type="password"
                 autoComplete="new-password"
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}

@@ -4,6 +4,7 @@ import { accuracyBarColor, percentText } from "@/lib/analytics"
 import { qtypeLabel } from "@/lib/question-model"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { CreateReviewPaperButton } from "@/components/classes/create-review-paper-button"
 
 // 班级哪里弱：知识点掌握 + 高危题清单。
 //
@@ -12,9 +13,10 @@ import { Badge } from "@/components/ui/badge"
 //
 // 高危题的线是「错误率 ≥ 60%」，与题库页那条 HIGH_ERROR_RATE 同源，且要求至少 5 人作答
 // （低于这个样本量，一道题 2 人错 2 人就是"100% 错误率"，排在最前面只会误导）。
-export function WeaknessPanel({ report, nodes }) {
+export function WeaknessPanel({ report, nodes, canCreatePaper = false }) {
   const nodeGroups = rollUpByTopNode(report.node_accuracy ?? [], nodes ?? [])
   const questions = report.high_error_questions ?? []
+  const classInfo = report.class ?? {}
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -53,7 +55,20 @@ export function WeaknessPanel({ report, nodes }) {
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">最该讲的题（错误率 ≥ 60%，至少 5 人作答）</CardTitle>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <CardTitle className="text-sm">最该讲的题（错误率 ≥ 60%，至少 5 人作答）</CardTitle>
+            {canCreatePaper && questions.length > 0 && (
+              <CreateReviewPaperButton
+                classId={classInfo.id}
+                className={classInfo.name}
+                candidates={questions}
+                days={report.window?.days ?? 30}
+                windowTo={report.window?.to ?? null}
+                canCreatePaper={canCreatePaper}
+                hasMajorNode={Boolean(classInfo.major_node_id)}
+              />
+            )}
+          </div>
         </CardHeader>
         <CardContent className="space-y-2">
           {questions.length === 0 ? (

@@ -1,332 +1,40 @@
-// 工作台：全市数据概览 + 个人待办 + 最近入库。按角色叠加区块：
-// 教师看 全市题库/我的题目/待我审核（有任命时）/最近入库；系统管理员与学校管理员叠加管理入口。
+// 工作台：教师先看待办，再看统计；管理入口与最近入库保持原位置。
 //
-// 流式渲染：原先这里串了三波 Promise.all（5 并行 → 2 并行 → 管理端 5 并行），
-// 最慢的一波里还套着 loadMyQuestions 的 3 次串行往返 —— 整页要等 1.2–1.5s 才有第一字节，
-// 期间用户看到的是白屏。现在每个区块自带 <Suspense>：标题与卡片骨架立刻出，
-// 各区块的数据各自到、各自填（见 docs/加速落地手册.md）。
+// 数据层仍在 _data.js；展示件拆到 _widgets/_stats/_lists；
+// 新的教师工作台区块在 _workbench.jsx，各自 Suspense，互不阻塞。
 import { Suspense } from "react"
-import Link from "next/link"
 import { getAuthContext } from "@/lib/auth"
-import { WORKBENCH_FILTERS } from "@/lib/question-workbench"
-import { contentSummary, qtypeLabel, qtypeShortLabel } from "@/lib/question-model"
-import { fmtDate } from "@/lib/format"
-import {
-  countByFilter,
-  getAdminStats,
-  getBankCount,
-  getMyRows,
-  getMyWaiting,
-  getPlatformStats,
-  getRecent,
-  getSchoolStats,
-} from "./_data"
-import { SchoolContributionChart } from "@/components/dashboard/school-contribution-chart-lazy"
 import { PageHeader } from "@/components/page-header"
-import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Building2Icon,
-  ChevronRightIcon,
-  FileTextIcon,
   GitBranchIcon,
   GraduationCapIcon,
-  InboxIcon,
   LibraryBigIcon,
   MapPinIcon,
   PlusIcon,
   TagsIcon,
   UsersIcon,
 } from "lucide-react"
+import { CardLink, SectionSkeleton, StatCard, StatCardSkeleton } from "./_widgets"
+import {
+  AdminScaleCard,
+  BankCountCard,
+  MyQuestionsCard,
+  PlatformScaleCard,
+  WaitingCard,
+} from "./_stats"
+import { MyInflightCard, RecentCard, SchoolContributionCard } from "./_lists"
+import { MyClassesSection, StudentAttentionCard, TeacherTodoSection } from "./_workbench"
 
 export const metadata = { title: "工作台" }
-
-function StatCard({ href, icon: Icon, label, value, sub, tone = "default" }) {
-  const body = (
-    <Card className="h-full transition-colors hover:border-primary/50">
-      <CardHeader className="pb-2">
-        <CardTitle className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Icon className="size-4" />
-          {label}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-1 pb-4">
-        <p className={`text-3xl font-semibold tracking-tight ${tone === "primary" ? "text-primary" : ""}`}>
-          {value}
-        </p>
-        {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
-      </CardContent>
-    </Card>
-  )
-  if (!href) return body
-  return (
-    <Link href={href} className="block">
-      {body}
-    </Link>
-  )
-}
-
-// 骨架与 StatCard 同结构同高，避免数字到位时整行跳动
-function StatCardSkeleton() {
-  return (
-    <Card className="h-full">
-      <CardHeader className="pb-2">
-        <div className="h-4 w-24 animate-pulse rounded bg-muted" />
-      </CardHeader>
-      <CardContent className="space-y-2 pb-4">
-        <div className="h-8 w-20 animate-pulse rounded bg-muted" />
-        <div className="h-3 w-32 animate-pulse rounded bg-muted" />
-      </CardContent>
-    </Card>
-  )
-}
-
-function SectionSkeleton({ lines = 3 }) {
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="h-4 w-24 animate-pulse rounded bg-muted" />
-        <div className="h-3 w-48 animate-pulse rounded bg-muted" />
-      </CardHeader>
-      <CardContent className="space-y-2">
-        {Array.from({ length: lines }).map((_, i) => (
-          <div key={i} className="h-10 animate-pulse rounded-lg bg-muted" />
-        ))}
-      </CardContent>
-    </Card>
-  )
-}
-
-function CardLink({ href, children }) {
-  return (
-    <Link
-      href={href}
-      className="flex items-center justify-between rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors hover:bg-accent"
-    >
-      {children}
-      <ChevronRightIcon className="size-4 text-muted-foreground" />
-    </Link>
-  )
-}
-
-// 数据层（6 个 cache() loader + countByFilter）全部搬到了 ./_data.js：
-// 本文件只负责 UI 结构与 <Suspense> 边界，读代码时不必在数据查询里翻找组件。
-
-// ---------- 各区块 ----------
-
-async function BankCountCard() {
-  const count = await getBankCount()
-  return (
-    <StatCard
-      href="/bank"
-      icon={LibraryBigIcon}
-      label="全市题库"
-      value={count}
-      sub="已入库、全市可见的题目总数"
-      tone="primary"
-    />
-  )
-}
-
-async function MyQuestionsCard() {
-  const rows = await getMyRows()
-  const stat = countByFilter(rows)
-  // 副标题：各状态计数（只列非零项）
-  const countText = WORKBENCH_FILTERS.filter((f) => f.key !== "all" && stat[f.key] > 0)
-    .map((f) => `${f.label} ${stat[f.key]}`)
-    .join(" · ")
-  return (
-    <StatCard
-      href="/questions"
-      icon={FileTextIcon}
-      label="我的题目"
-      value={rows.length}
-      sub={rows.length ? countText : "去出第一题"}
-    />
-  )
-}
-
-async function WaitingCard({ isApprover }) {
-  const myWaiting = await getMyWaiting()
-  return (
-    <StatCard
-      href={isApprover ? "/review" : undefined}
-      icon={InboxIcon}
-      label="待我审核"
-      value={myWaiting}
-      sub={isApprover ? "审批收件箱中的等待任务" : "被任命为组长/专家后此处可见"}
-    />
-  )
-}
-
-async function AdminScaleCard() {
-  const s = await getAdminStats()
-  return (
-    <StatCard
-      href="/bank"
-      icon={GraduationCapIcon}
-      label="平台规模"
-      value={`${s.schools} 校 / ${s.users} 人`}
-      sub={`${s.nodes} 个科目节点 · ${s.tags} 个标签 · ${s.unassigned} 个待指派任务`}
-    />
-  )
-}
-
-// 平台规模：四川全省共享的四个总数。所有角色都能看到同一组数字。
-// 与上面的角色统计卡分开：那几张说的是"我的"，这张说的是"平台"。
-async function PlatformScaleCard() {
-  const s = await getPlatformStats()
-  const items = [
-    { label: "学校", value: s.schools, unit: "所" },
-    { label: "学生", value: s.students, unit: "人" },
-    { label: "教师", value: s.teachers, unit: "人" },
-    { label: "市区", value: s.cities, unit: "个" },
-  ]
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">平台规模</CardTitle>
-        <CardDescription>四川全省共享：学校、学生、教师与市区数量</CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {items.map((it) => (
-          <div key={it.label} className="rounded-xl border bg-muted/20 px-3 py-2.5">
-            <p className="text-xs text-muted-foreground">{it.label}</p>
-            <p className="mt-0.5 text-2xl font-semibold tabular-nums">
-              {Number(it.value) || 0}
-              <span className="ml-0.5 text-xs font-normal text-muted-foreground">{it.unit}</span>
-            </p>
-          </div>
-        ))}
-      </CardContent>
-    </Card>
-  )
-}
-
-async function SchoolContributionCard() {
-  const schoolStats = await getSchoolStats()
-  if (!schoolStats) return null
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base">学校贡献</CardTitle>
-          <span className="text-xs text-muted-foreground">
-            {schoolStats.length} 所启用学校 · 教师{" "}
-            {schoolStats.reduce((a, s) => a + Number(s.teacher_count), 0)} 人 · 题目{" "}
-            {schoolStats.reduce((a, s) => a + Number(s.question_count), 0)} 道
-          </span>
-        </div>
-        <CardDescription>各校教师数与贡献题目数（含下线题），全市共建共享进度</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <SchoolContributionChart data={schoolStats} />
-      </CardContent>
-    </Card>
-  )
-}
-
-async function RecentCard() {
-  const { recent, schoolMap, creatorMap } = await getRecent()
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-base">最近入库</CardTitle>
-          <Link href="/bank" className="text-xs text-muted-foreground underline-offset-2 hover:underline">
-            去题库浏览
-          </Link>
-        </div>
-        <CardDescription>全市最近通过审核的题目（改版入库后仅保留最新版本）</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        {recent.length === 0 ? (
-          <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
-            还没有已入库题目
-          </p>
-        ) : (
-          recent.map((v) => (
-            <Link
-              key={v.id}
-              href={`/bank/${v.question_id}`}
-              className="flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:border-primary/50 hover:bg-accent/30"
-            >
-              {/* min-w（而非定宽 w）：简称都放得下，列仍对齐；将来出现更长的题型名也只是把题干推右，不会压上去 */}
-              <span className="min-w-14 shrink-0">
-                <Badge variant="outline" className="px-1.5 py-0 text-xs" title={qtypeLabel(v.qtype)}>
-                  {qtypeShortLabel(v.qtype)}
-                </Badge>
-              </span>
-              <span className="min-w-0 flex-1 truncate text-sm">{contentSummary(v.content)}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {schoolMap.get(v.question?.school_id) ?? ""}
-                {creatorMap.get(v.created_by) ? ` · ${creatorMap.get(v.created_by)}` : " · 已注销"} · {fmtDate(v.published_at)}
-              </span>
-            </Link>
-          ))
-        )}
-      </CardContent>
-    </Card>
-  )
-}
-
-async function MyInflightCard() {
-  const rows = await getMyRows()
-  const stat = countByFilter(rows)
-  const myInflight = rows
-    .filter((r) => WORKBENCH_FILTERS.find((f) => f.key === "pending").match(r.displayState))
-    .slice(0, 3)
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-base">我的进行中</CardTitle>
-          <Link href="/questions" className="text-xs text-muted-foreground underline-offset-2 hover:underline">
-            全部题目
-          </Link>
-        </div>
-        <CardDescription>
-          审核中的提交可撤回；被退回的按意见修改后重新提交即全链重审。
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        {myInflight.length === 0 ? (
-          <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
-            当前没有审核中的题目
-          </p>
-        ) : (
-          myInflight.map((r) => {
-            const chip = r.displayState === "pending_group" ? "组长审核中" : "专家审核中"
-            return (
-              <Link
-                key={r.question.id}
-                href="/questions"
-                className="flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:border-primary/50 hover:bg-accent/30"
-              >
-                <Badge className={`shrink-0 ${r.displayState === "pending_group" ? "bg-amber-100 text-amber-700" : "bg-orange-100 text-orange-700"}`}>
-                  {chip}
-                </Badge>
-                <span className="min-w-0 flex-1 truncate text-sm">{r.summary || "（题干为空）"}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">v{r.shownVersion?.version_no ?? ""}</span>
-              </Link>
-            )
-          })
-        )}
-        {stat.returned > 0 && (
-          <Link href="/questions?status=returned" className="text-xs text-rose-600 underline-offset-2 hover:underline">
-            还有 {stat.returned} 道被退回的题目等待按意见修改 →
-          </Link>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
 
 export default async function DashboardPage() {
   // 只等鉴权上下文（与布局共用同一次 React cache，不额外打往返）；
   // 姓名在 header 里要用，其余数据全部下沉到各自的 <Suspense>。
   const ctx = await getAuthContext()
   const profile = ctx.profile
+  const showWorkbench = ctx.isTeacher || ctx.isSchoolAdmin || ctx.isAdmin
 
   return (
     <div className="space-y-6">
@@ -349,6 +57,26 @@ export default async function DashboardPage() {
           <GraduationCapIcon className="mt-0.5 size-4 shrink-0" />
           <span>教师身份审核中，暂以学生身份使用（可浏览题库）；审核通过后即可出题与参与审批。</span>
         </div>
+      )}
+
+      {/* ---------- 教师工作台：待办 + 需关注 + 我的班级 ---------- */}
+      {showWorkbench && (
+        <>
+          <Suspense fallback={<SectionSkeleton lines={2} />}>
+            <TeacherTodoSection />
+          </Suspense>
+          {/* 系统管理员不主动扫全平台：预警/班级卡只给教师与学校管理员 */}
+          {(ctx.isTeacher || ctx.isSchoolAdmin) && !ctx.isAdmin && (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Suspense fallback={<SectionSkeleton lines={3} />}>
+                <StudentAttentionCard />
+              </Suspense>
+              <Suspense fallback={<SectionSkeleton lines={3} />}>
+                <MyClassesSection />
+              </Suspense>
+            </div>
+          )}
+        </>
       )}
 
       {/* ---------- 统计卡：四张各一个边界，骨架先占位，数字各自到各自填 ---------- */}

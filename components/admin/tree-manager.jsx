@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { refreshReferenceQuietly } from "@/lib/reference-refresh"
@@ -22,7 +22,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { ConfirmDialog } from "@/components/confirm-dialog"
 import {
   buildTrees,
   childKinds,
@@ -158,33 +157,121 @@ function NodeRow({ entry, depth, onOpenDialog, onFreeze }) {
 // "Cannot read properties of null (reading 'node')"。挪进只在删除分支挂载的组件后，
 // 求值必然发生在 node 非空之后（同 confirm-dialog 顶部那条条件挂载约定）。
 function DeleteNodeDialog({ node, onClose, onDeleted }) {
+  const [preview, setPreview] = useState(null)
+  const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
 
+  useEffect(() => {
+    let alive = true
+    createClient()
+      .rpc("admin_node_delete_preview", { p_node_id: node.id })
+      .then(({ data, error: err }) => {
+        if (!alive) return
+        if (err) setError(err.message)
+        else setPreview(data)
+      })
+    return () => {
+      alive = false
+    }
+  }, [node.id])
+
+  // 这些引用不能静默删除：试卷/班级/导入任务，以及任何被试卷引用的题目
+  const blocked =
+    Number(preview?.papers ?? 0) > 0 ||
+    Number(preview?.classes ?? 0) > 0 ||
+    Number(preview?.import_jobs ?? 0) > 0 ||
+    Number(preview?.paper_questions ?? 0) > 0
+
   async function handleDelete() {
+    if (busy || blocked) return
     setBusy(true)
-    const { error } = await createClient().rpc("admin_delete_node", {
-      p_node_id: node.id,
-    })
+    // 单叶、无题的节点仍可用旧的 admin_delete_node（0168 未执行时也能删空节点）；
+    // 有子树/题目时必须走级联 RPC。
+    const legacy =
+      Number(preview?.nodes ?? 0) === 1 && Number(preview?.questions ?? 0) === 0
+    const fn = legacy ? "admin_delete_node" : "admin_node_delete_cascade"
+    const { error: err } = await createClient().rpc(fn, { p_node_id: node.id })
     setBusy(false)
-    if (error) {
-      toast.error(error.message)
+    if (err) {
+      const missing = /admin_node_delete_cascade|Could not find the function|PGRST202/i.test(
+        err.message ?? ""
+      )
+      toast.error(
+        missing
+          ? "删除接口未部署：请先在数据库执行迁移 0168_cascade_delete_nodes_tags.sql"
+          : err.message
+      )
       return
     }
-    toast.success("节点已删除")
-    onDeleted()
+    toast.success("节点及其下题目已删除")
+    await onDeleted()
     onClose()
   }
 
   return (
-    <ConfirmDialog
-      title={`删除「${node.name}」？`}
-      description="仅当节点下没有子节点、题目与任命时才允许删除；否则建议「冻结」。删除不可恢复。"
-      confirmText="确认删除"
-      destructive
-      busy={busy}
-      onConfirm={handleDelete}
-      onClose={onClose}
-    />
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>删除节点「{node.name}」？</DialogTitle>
+          <DialogDescription>
+            子节点与节点下的题目会一起删除；题目一旦被任何试卷引用、或节点下还有班级/试卷/
+            AI 解析任务，整次删除会被阻止。绝不删除试卷或成绩。
+          </DialogDescription>
+        </DialogHeader>
+
+        {error ? (
+          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}（若提示函数不存在，请先执行迁移 0168）
+          </p>
+        ) : !preview ? (
+          <p className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin" /> 正在统计影响范围…
+          </p>
+        ) : (
+          <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
+            <p>
+              子树节点 <span className="font-medium">{preview.nodes}</span> 个 · 题目{" "}
+              <span className="font-medium">{preview.questions}</span> 道
+            </p>
+            <p className={Number(preview.paper_questions) > 0 ? "font-medium text-rose-600" : "text-muted-foreground"}>
+              被试卷引用 {preview.paper_questions} 道
+            </p>
+            <p className={Number(preview.papers) > 0 ? "font-medium text-rose-600" : "text-muted-foreground"}>
+              节点下的试卷 {preview.papers} 份
+            </p>
+            <p className={Number(preview.classes) > 0 ? "font-medium text-rose-600" : "text-muted-foreground"}>
+              节点下的班级 {preview.classes} 个
+            </p>
+            <p className={Number(preview.import_jobs) > 0 ? "font-medium text-rose-600" : "text-muted-foreground"}>
+              节点下的 AI 解析任务 {preview.import_jobs} 个
+            </p>
+            <p className="text-xs text-muted-foreground">
+              资料 {preview.materials} 份会改为「未归类」；练习作答{" "}
+              {preview.practice_answers} 条、考试作答 {preview.exam_answers} 条随题删除。
+            </p>
+            {blocked && (
+              <p className="font-medium text-rose-600">
+                存在阻断项：请先把试卷/班级/导入任务处理掉，并把被引用的题目移出试卷。
+              </p>
+            )}
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            className="bg-destructive hover:bg-destructive/90"
+            disabled={busy || !preview || blocked}
+            onClick={handleDelete}
+          >
+            {busy && <Loader2Icon className="size-4 animate-spin" />}
+            删除节点及其下题目
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

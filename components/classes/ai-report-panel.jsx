@@ -68,9 +68,11 @@ export function AiReportPanel({ paperId, classId, initial, paperTitle }) {
           messages,
           apiKey,
           model,
-          // 新增了成绩分布/题型难度/学生分层/错误归因/主观题层级/行动方案，
-          // 8000 在长报告上可能被截断；12000 仍远低于上游上限。
-          maxTokens: 12000,
+          // 新增了成绩分布/题型难度/学生分层/错误归因/主观题层级/行动方案。
+          // 2026-12-11 真实 38 人班级验收：12000 仍被截断（连续 3 次失败）；
+          // 24000 + 240s 给完整报告留出预算，仍远低于上游上限。
+          maxTokens: 24000,
+          timeoutMs: 240000,
         })
         check = validateAiReport(salvageJson(res.content))
         if (check.ok) break

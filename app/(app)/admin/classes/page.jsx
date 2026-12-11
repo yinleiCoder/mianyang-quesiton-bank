@@ -4,7 +4,7 @@
 import { requireUser } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
 import { loadMyClassOptions } from "@/lib/students"
-import { loadSchools, loadSubjectNodes } from "@/lib/reference-data"
+import { loadCities, loadSchools, loadSubjectNodes } from "@/lib/reference-data"
 import { AccessDenied } from "@/components/access-denied"
 import { PageHeader } from "@/components/page-header"
 import { ClassesManager } from "@/components/admin/classes-manager"
@@ -23,10 +23,11 @@ export default async function AdminClassesPage() {
   const supabase = await createClient()
   // 班级列表走 list_my_student_classes：它按角色限定范围（管理员全部 / 学校管理员本校），
   // 顺带带回人数与班级汇总正确率 —— 管理页正好也要看这些。
-  const [{ classes, error }, schools, nodes] = await Promise.all([
+  const [{ classes, error }, schools, nodes, cities] = await Promise.all([
     loadMyClassOptions(supabase),
     ctx.isAdmin ? loadSchools() : Promise.resolve([]),
     loadSubjectNodes(),
+    ctx.isAdmin ? loadCities(supabase).catch(() => []) : Promise.resolve([]),
   ])
   if (error) throw error
 
@@ -43,6 +44,7 @@ export default async function AdminClassesPage() {
       <ClassesManager
         classes={classes ?? []}
         schools={schools}
+        cities={cities}
         nodes={nodes ?? []}
         caller={{
           isAdmin: ctx.isAdmin,

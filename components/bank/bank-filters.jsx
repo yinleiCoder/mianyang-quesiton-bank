@@ -4,7 +4,7 @@
 import { useState } from "react"
 import { useRouter, usePathname } from "next/navigation"
 import { QTYPES } from "@/lib/question-model"
-import { tagsInScope, tagIndex } from "@/lib/tag-tree"
+import { tagsInScope, tagOptionLabel, tagOptionsInScope } from "@/lib/tag-tree"
 import { bankQueryString, hasBankFilters } from "@/lib/bank-query"
 import { SubjectCascadeFields } from "@/components/subject-cascade-fields"
 import { Button } from "@/components/ui/button"
@@ -17,10 +17,8 @@ export function BankFilters({ nodes, tags, value }) {
 
   // 知识点跟着「当前科目」收口（0163 起 anon 也能读 tags.subject_node_id）。
   // 没选科目时列全部——这不是隔离漏了，是调用方不知道学科时硬过滤会把列表清空。
-  const { pathOf } = tagIndex(tags ?? [])
-  const tagOptions = tagsInScope(tags, value.node, nodes)
-    .map((tag) => ({ id: tag.id, label: pathOf(tag.id) || tag.name }))
-    .sort((a, b) => a.label.localeCompare(b.label, "zh-Hans-CN"))
+  // 层级下拉：DFS 顺序 + 全角缩进（父级在前，子级缩进），不再按字母平铺
+  const tagOptions = tagOptionsInScope(tags, value.node, nodes)
 
   // 改动即改写 URL（不带 page：换筛选条件回到第一页）
   function go(patch) {
@@ -74,9 +72,9 @@ export function BankFilters({ nodes, tags, value }) {
           className="h-9 w-full rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring"
         >
           <option value="">全部知识点</option>
-          {tagOptions.map((tag) => (
-            <option key={tag.id} value={tag.id}>
-              {tag.label}
+          {tagOptions.map((row) => (
+            <option key={row.tag.id} value={row.tag.id}>
+              {tagOptionLabel(row)}
             </option>
           ))}
         </select>

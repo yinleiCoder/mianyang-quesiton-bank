@@ -10,8 +10,12 @@
 // 2026-12-10 起「组卷范围 / 关键词 / 知识点」是**硬过滤**（服务端 RPC 真筛），
 // 三层退让：范围+关键词+知识点 → 范围+知识点 → 只有范围。退让会 toast 说明。
 import { useEffect, useMemo, useState } from "react"
+import Link from "next/link"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
+import { getDeepSeekKey, getDeepSeekModel } from "@/lib/deepseek-prefs"
+import { useDeepSeekPrefs } from "@/lib/use-deepseek-prefs"
+import { selectPaperWithAI } from "@/lib/paper-ai-select-client"
 import { loadPaperAiCandidates, loadVersionRows } from "@/lib/paper-candidates"
 import { optimizePaperPlan, swapPlanItem } from "@/lib/paper-optimizer"
 import { itemFromBank } from "@/lib/paper-editor-state"
@@ -131,6 +135,16 @@ export function PaperAiPlanner({
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null)
   const [error, setError] = useState("")
+  const { ready: aiReady, hasKey, model } = useDeepSeekPrefs()
+  const [conditionText, setConditionText] = useState("")
+  const [aiSelect, setAiSelect] = useState(false)
+
+  // 有密钥时默认开；用户仍可手动关掉。只在配置读取完成时同步一次，
+  // 避免用户手动取消后又被 effect 打开。
+  useEffect(() => {
+    if (aiReady) setAiSelect(hasKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiReady])
 
   const { byId: nodeById } = useMemo(() => indexNodes(nodes ?? []), [nodes])
   const scopeOptions = useMemo(() => {
@@ -237,8 +251,48 @@ export function PaperAiPlanner({
 
       const chosen = accepted ?? last
       if (!chosen) throw new Error("当前范围下没有可用题目")
-      setPlan(chosen)
-      if (!chosen.feasible) {
+
+      // AI 精选：让模型在候选池里按条件挑题；失败/不合法就保留本地方案。
+      let finalPlan = chosen
+      if (aiSelect) {
+        const key = getDeepSeekKey()
+        if (!key) {
+          toast.info("未配置 DeepSeek 密钥，已使用本地优化方案")
+        } else {
+          try {
+            const ai = await selectPaperWithAI({
+              condition: conditionText,
+              spec: chosen.spec,
+              candidates: chosen.candidates,
+              localPlan: chosen,
+              apiKey: key,
+              model: getDeepSeekModel() || model || undefined,
+              keepIds: chosen.sections.flatMap((section) =>
+                section.items.map((item) => item.question_id)
+              ),
+            })
+            if (ai.plan) {
+              finalPlan = ai.plan
+              toast.success(
+                ai.source === "ai+local"
+                  ? "AI 已按条件选题，少量缺额由本地优化补齐"
+                  : "AI 已按条件选题"
+              )
+            } else {
+              toast.warning(`AI 精选未生效：${ai.error}；已使用本地优化方案`, {
+                duration: 6000,
+              })
+            }
+          } catch (e) {
+            toast.warning(`AI 精选失败：${e?.message || "未知错误"}；已使用本地优化方案`, {
+              duration: 6000,
+            })
+          }
+        }
+      }
+
+      setPlan(finalPlan)
+      if (!finalPlan.feasible) {
         toast.warning("候选不足，方案不完整；可减少题数或放宽范围")
       } else if (chosen.relaxedLabel) {
         toast.info(`按「${chosen.relaxedLabel}」找到了足够的题（严格筛选不足，已放宽）`, {
@@ -254,7 +308,7 @@ export function PaperAiPlanner({
   }
 
   // 一句话解析结果只改表单，不自动生成；教师确认后再点「生成方案」。
-  function applyIntent(intent, { tags = [] } = {}) {
+  function applyIntent(intent, { tags = [], text = "" } = {}) {
     const nextRows = intentToRows(intent)
     if (nextRows.length === 0) {
       toast.warning("还没有解析出大题结构，先补充信息")
@@ -265,6 +319,7 @@ export function PaperAiPlanner({
     setExcludeRecent(intent.exclude_recent_days ?? 90)
     setRequestedTags(tags)
     setKeywords(intent.topic_keywords ?? [])
+    setConditionText(text || "")
     if (intent.node_id) setScopeNodeId(intent.node_id)
     setPlan(null)
     setError("")
@@ -471,6 +526,33 @@ export function PaperAiPlanner({
                   <option value="append">追加到大题</option>
                 </select>
               </div>
+              <label className="flex items-start gap-2 rounded-lg border bg-muted/30 p-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4"
+                  checked={aiSelect}
+                  disabled={!hasKey || busy}
+                  onChange={(e) => setAiSelect(e.target.checked)}
+                />
+                <span className="min-w-0">
+                  <span className="font-medium">AI 精选（按条件挑题）</span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    让模型在候选池里按条件挑；本地只做硬约束校验与补位。每次生成调用一次你的 DeepSeek 密钥。
+                    {!aiReady && " 正在读取 AI 配置…"}
+                    {aiReady && !hasKey && (
+                      <>
+                        {" "}
+                        <Link
+                          href="/settings/ai"
+                          className="text-primary underline-offset-2 hover:underline"
+                        >
+                          去 AI 配置
+                        </Link>
+                      </>
+                    )}
+                  </span>
+                </span>
+              </label>
               <p className="text-xs text-muted-foreground">
                 严格筛选优先；候选不足时会依次放宽关键词、知识点，并在生成后提示。
               </p>
