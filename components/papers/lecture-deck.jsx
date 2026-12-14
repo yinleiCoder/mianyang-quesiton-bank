@@ -403,6 +403,13 @@ function QuestionSlide({ slide, reveal }) {
             {Number(stat.blank) > 0 && ` · ${stat.blank} 人未答`}
             {Number(stat.pending) > 0 && ` · ${stat.pending} 人待阅卷`}
           </p>
+          {/* 范围里一场作答都没有时，正确率与选项分布只能是「—」。要把话说清楚，
+              否则老师会以为统计坏了（试考卷最常见：卷子只发了一个班，默认班却没考过）。 */}
+          {Number(stat.total ?? 0) === 0 && (
+            <p className="mt-2 rounded-md bg-muted/60 px-2 py-1.5 text-xs text-muted-foreground">
+              这个范围还没有作答数据，可在上方切换到有学生考过的班级或「全校」。
+            </p>
+          )}
         </div>
 
         {options.length > 0 && (
@@ -424,7 +431,8 @@ function QuestionSlide({ slide, reveal }) {
                     </span>
                     <span className="min-w-0 flex-1 truncate">{o.text}</span>
                     <span className="shrink-0 tabular-nums text-muted-foreground">
-                      {count} 人 · {percentText(ratio)}
+                      {/* 0 人时别写「0%」——那是 0 次作答，不是 0% 的人选了它 */}
+                      {count} 人{total > 0 ? ` · ${percentText(ratio)}` : ""}
                     </span>
                   </div>
                   <div className="ml-8 h-2 overflow-hidden rounded-full bg-muted">

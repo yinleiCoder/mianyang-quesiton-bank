@@ -20,7 +20,8 @@ export function PaperInsightLinks({ paperId, published, kind = "formal", canLect
       >
         <TrophyIcon className="size-4" /> 成绩排行
       </Button>
-      {/* 试考卷没有官方成绩（is_official 恒为 false），逐题分析只会是空表，不给入口 */}
+      {/* 试考卷按 0163 口径不进「试题分析」页；它的逐题统计只在讲评模式里用（0172），
+          这里仍不给入口，避免两套页面口径混在一起 */}
       {kind !== "trial" && (
         <Button
           variant="outline"

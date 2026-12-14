@@ -8,13 +8,20 @@
 //   · 逐题统计（paper_question_stats，0078）——正确率、选项分布、错答名单；
 //   · 成绩榜（paper_leaderboard，0077）——开场那一屏的分布与前三名。
 // 三者的范围口径都由 0077 的 resolve_paper_scope 决定（教师恒可看）。
+// 另有一次轻量 RPC（paper_class_attempt_counts，0172）只在「没带 ?class= 且名下有多个班」时
+// 用来挑默认班——否则教师带三个班、卷子只有其中一个班考过时，一进来整页都是「—」。
 //
 // `?i=` 与 `?reveal=` 只在这一层读一次（初值），之后由客户端改地址栏、不再打服务端
 // ——见 lecture-deck.jsx 文件头的说明。
 import { requireUser, getAuthContext } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
 import { loadPaperVersion } from "@/lib/paper-workbench"
-import { SCOPE_KEYS, loadPaperLeaderboard, loadPaperQuestionStats } from "@/lib/analytics"
+import {
+  SCOPE_KEYS,
+  loadPaperClassAttemptCounts,
+  loadPaperLeaderboard,
+  loadPaperQuestionStats,
+} from "@/lib/analytics"
 import { loadMyClassOptions } from "@/lib/students"
 import { LectureDeck } from "@/components/papers/lecture-deck"
 import { AccessDenied } from "@/components/access-denied"
@@ -68,10 +75,19 @@ export default async function LecturePaperPage({ params, searchParams }) {
   if (scope === "class") {
     const { classes: list } = await loadMyClassOptions(supabase)
     classes = list ?? []
-    // 从班级学情页点进来时带着 ?class=：只在**我自己名下**的班里认它（认不出就退回第一个班），
+    // 从班级学情页点进来时带着 ?class=：只在**我自己名下**的班里认它，
     // 免得"从 3 班点讲评、投出来讲的是 1 班"。真正的权限在 RPC 里还有一道，这里只决定选哪个班。
     const wanted = classes.find((c) => c.class_id === requestedClassId)
-    classId = wanted?.class_id ?? classes[0]?.class_id ?? null
+    // 没有显式指定班时，优先选**本卷有作答的班**（0172）：教师常带多个班，
+    // 而一份卷往往只有其中一个班考过（试考卷尤其如此），固定取第一个班会整页「—」。
+    let fallback = classes[0]?.class_id ?? null
+    if (!wanted && classes.length > 1) {
+      const { counts } = await loadPaperClassAttemptCounts(supabase, id)
+      const mine = new Set(classes.map((c) => c.class_id))
+      const best = (counts ?? []).find((r) => mine.has(r.class_id) && Number(r.attempts) > 0)
+      if (best) fallback = best.class_id
+    }
+    classId = wanted?.class_id ?? fallback
     if (!classId) scope = "school"
   }
 
