@@ -240,7 +240,9 @@ export default async function PapersPage({ searchParams }) {
               </div>
               {/* 删除入口：判据来自服务端（见 canDeletePaper）。"全部试卷"页签里都是已入库的卷子，
                   但其中没人考过的照样可以删 */}
-              {canDeletePaper(p, ctx) && <PaperDeleteButton paperId={p.paper_id} title={p.title} />}
+              {canDeletePaper(p, ctx) && (
+                <PaperDeleteButton paperId={p.paper_id} title={p.title} kind={p.kind} />
+              )}
             </div>
           ))}
         </div>

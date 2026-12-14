@@ -1,21 +1,28 @@
 import Link from "next/link"
 import { SCOPE_KEYS, SCOPE_LABELS, analyticsQueryString } from "@/lib/analytics"
+import { ClassScopePicker } from "@/components/analytics/class-scope-picker"
 
-// 全班 / 全校 / 全市 / 全省四个口径的切换（外加教师可见的班级切换）。
+// 全班 / 全校 / 全市 / 全省四个口径的切换（外加教师可见的班级选择）。
 //
 // 用 <Link> 而不是 Tabs 组件：全站的页签都是"换 URL = 换数据"（服务端按新参数重新装配），
 // 这样刷新、分享、后退都成立（与 /papers、/questions/reports 的页签同一套做法）。
 //
 // 讲评模式复用同一套：传 baseHref（落点是 /lecture/paper/[id]）与 extraQuery
 // （还要带上当前屏号 i、答案显隐 reveal）。不传时与原先的试题分析页逐字节一致。
+//
+// allowedScopes：教师看试题分析/讲评时只给「全班 / 全校」（0173 限本校）；
+// 排行榜仍传四档。班级选择在 0173 起是学校→班级级联（ClassScopePicker）。
 export function ScopeTabs({
   paperId,
   baseHref,
+  tab,
   scope,
   classId,
   classes = [],
+  schools = [],
   activeClassId = null,
   extraQuery = {},
+  allowedScopes = SCOPE_KEYS,
 }) {
   const base = baseHref ?? `/papers/${paperId}/board`
   // analyticsQueryString 只认识 tab / scope / class；i / reveal 这类页面私有参数由这里并入。
@@ -32,14 +39,15 @@ export function ScopeTabs({
     `rounded-full px-3 py-1 text-sm transition-colors ${
       active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/60"
     }`
+  const scopes = SCOPE_KEYS.filter((key) => allowedScopes.includes(key))
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        {SCOPE_KEYS.map((key) => (
+        {scopes.map((key) => (
           <Link
             key={key}
-            href={hrefFor(analyticsQueryString({ scope: key, classId }))}
+            href={hrefFor(analyticsQueryString({ tab, scope: key, classId }))}
             aria-current={key === scope ? "page" : undefined}
             className={chip(key === scope)}
           >
@@ -48,25 +56,16 @@ export function ScopeTabs({
         ))}
       </div>
 
-      {/* 教师名下有多个班时给一排班级切换；只有一个班就不渲染（没得选，白占一行） */}
-      {scope === "class" && classes.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground">班级</span>
-          {classes.map((c) => (
-            <Link
-              key={c.class_id}
-              href={hrefFor(analyticsQueryString({ scope: "class", classId: c.class_id }))}
-              aria-current={c.class_id === activeClassId ? "page" : undefined}
-              className={`rounded-full px-2.5 py-0.5 transition-colors ${
-                c.class_id === activeClassId
-                  ? "bg-foreground text-background"
-                  : "bg-muted text-muted-foreground hover:bg-muted/60"
-              }`}
-            >
-              {c.class_name}
-            </Link>
-          ))}
-        </div>
+      {/* 教师/管理员的班级选择：学校 → 班级级联（教师固定本校；管理员可先选校） */}
+      {scope === "class" && schools.length > 0 && classes.length > 0 && (
+        <ClassScopePicker
+          baseHref={base}
+          tab={tab}
+          classId={activeClassId ?? classId}
+          classes={classes}
+          schools={schools}
+          extraQuery={extraQuery}
+        />
       )}
     </div>
   )

@@ -18,10 +18,11 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Button } from "@/components/ui/button"
 import { Loader2Icon, Trash2Icon } from "lucide-react"
 
-export function PaperDeleteButton({ paperId, title }) {
+export function PaperDeleteButton({ paperId, title, kind = "formal" }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
+  const isTrial = kind === "trial"
 
   async function remove() {
     setBusy(true)
@@ -51,10 +52,13 @@ export function PaperDeleteButton({ paperId, title }) {
       </Button>
       {open && (
         <ConfirmDialog
-          title="删除这份试卷？"
-          // 文案跟着判据走（0091）：能删的是"没人考过、也没有在审任务"的卷子，
-          // 不限于草稿——入库了但没人考过的照样能删，所以不能再写"还没提交过审核"。
-          description={`《${title}》删除后无法恢复。已有人考过、或正在审批中的试卷不能删除。`}
+          title={isTrial ? "删除这份试考卷？" : "删除这份试卷？"}
+          // 文案跟着判据走：试考卷（0174）会级联删除全部成绩；正式卷仍是「没人考过」才可删。
+          description={
+            isTrial
+              ? `《${title}》删除后无法恢复，且会同时删除该卷下全部学生的作答与成绩。`
+              : `《${title}》删除后无法恢复。已有人考过、或正在审批中的试卷不能删除。`
+          }
           confirmText="删除"
           destructive
           busy={busy}

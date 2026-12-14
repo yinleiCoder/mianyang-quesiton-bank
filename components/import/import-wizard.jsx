@@ -16,6 +16,7 @@ import { trialParse, parseAnswerSource } from "@/lib/import-parse-client"
 import { tilesFor, SourceFileError } from "@/lib/image-client"
 import { useDeepSeekPrefs } from "@/lib/use-deepseek-prefs"
 import { ImageQueue } from "@/components/import/image-queue"
+import { PageRangeFields } from "@/components/import/page-range-fields"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -348,30 +349,17 @@ export function ImportWizard({ nodes, jobs, fileRef, onCreated, onResume, suppor
         {/* 题目范围就放在文件下方（与答案区的「答案范围」同形）：选完文件第一件事就是
             圈定范围，不必再往下滚到另一张卡片。 */}
         {picked && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">
-              题目范围（{picked.kind === "docx" ? "批" : "页"}）：
-            </span>
-            <Input
-              type="number"
-              min={1}
-              max={picked.pages}
-              value={from}
-              onChange={(e) => setFrom(Math.max(1, Math.min(picked.pages, Number(e.target.value) || 1)))}
-              className="w-20"
-            />
-            <span className="text-xs text-muted-foreground">到</span>
-            <Input
-              type="number"
-              min={from}
-              max={picked.pages}
-              value={to}
-              onChange={(e) => setTo(Math.max(from, Math.min(picked.pages, Number(e.target.value) || from)))}
-              className="w-20"
-            />
-            <span className="text-xs text-muted-foreground">
-              共 {to - from + 1} {picked.kind === "docx" ? "批" : "页"}
-            </span>
+          <PageRangeFields
+            label="题目范围"
+            unit={picked.kind === "docx" ? "批" : "页"}
+            pages={picked.pages}
+            from={from}
+            to={to}
+            onChange={(nextFrom, nextTo) => {
+              setFrom(nextFrom)
+              setTo(nextTo)
+            }}
+          >
             {picked.kind === "pdf" && (
               <Button variant="outline" size="sm" onClick={handleProbe} disabled={!!busy}>
                 {busy === "probe" && <Loader2Icon className="size-4 animate-spin" />}
@@ -379,7 +367,7 @@ export function ImportWizard({ nodes, jobs, fileRef, onCreated, onResume, suppor
                 检测文字层
               </Button>
             )}
-          </div>
+          </PageRangeFields>
         )}
         {probed && (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
@@ -453,37 +441,17 @@ export function ImportWizard({ nodes, jobs, fileRef, onCreated, onResume, suppor
           )}
 
           {answerPicked && (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                答案范围（{answerPicked.kind === "docx" ? "批" : "页"}）：
-              </span>
-              <Input
-                type="number"
-                min={1}
-                max={answerPicked.pages}
-                value={answerFrom}
-                onChange={(e) => {
-                  const v = Math.max(1, Math.min(answerPicked.pages, Number(e.target.value) || 1))
-                  setAnswerFrom(v)
-                  if (v > answerTo) setAnswerTo(v)
-                }}
-                className="w-20"
-              />
-              <span className="text-xs text-muted-foreground">到</span>
-              <Input
-                type="number"
-                min={answerFrom}
-                max={answerPicked.pages}
-                value={answerTo}
-                onChange={(e) =>
-                  setAnswerTo(Math.max(answerFrom, Math.min(answerPicked.pages, Number(e.target.value) || answerFrom)))
-                }
-                className="w-20"
-              />
-              <span className="text-xs text-muted-foreground">
-                共 {answerTo - answerFrom + 1} {answerPicked.kind === "docx" ? "批" : "页"}
-              </span>
-            </div>
+            <PageRangeFields
+              label="答案范围"
+              unit={answerPicked.kind === "docx" ? "批" : "页"}
+              pages={answerPicked.pages}
+              from={answerFrom}
+              to={answerTo}
+              onChange={(nextFrom, nextTo) => {
+                setAnswerFrom(nextFrom)
+                setAnswerTo(nextTo)
+              }}
+            />
           )}
 
           <p className="mt-2 text-xs text-muted-foreground">

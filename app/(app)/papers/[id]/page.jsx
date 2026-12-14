@@ -136,11 +136,10 @@ export default async function PaperDetailPage({ params }) {
     (v) => v.status === "pending_group" || v.status === "pending_city"
   )
 
-  // 能不能删（决定「删除」出不出现）。判据与服务端 delete_paper 的断言同一条（0091）：
-  // **有没有人考过** + 有没有在审任务。改版草稿/已退回本身不挡整卷删除（它没有在审任务）；
-  // 真正拦人的仍是 RPC 里的断言与 exam_attempts 的 ON DELETE RESTRICT。
+  // 能不能删（决定「删除」出不出现）。0174 起：试考卷作者可删，并级联删除该卷全部成绩；
+  // 正式卷仍按 0091 的「没人考过 + 没有在审任务」。真正拦人的仍是服务端断言。
   const attemptCount = attemptRes.count
-  const canDelete = isOwner && (attemptCount ?? 0) === 0 && !hasWaitingApproval
+  const canDelete = isOwner && !hasWaitingApproval && (isTrial || (attemptCount ?? 0) === 0)
 
   return (
     <div className="space-y-6">
@@ -227,6 +226,7 @@ export default async function PaperDetailPage({ params }) {
         isTeacher={ctx.isTeacher}
         hasInFlight={hasInFlight}
         canDelete={canDelete}
+        attemptCount={attemptCount ?? 0}
         // 只有"已入库但旧版"的题能靠 paper_refresh_items 修；未入库/已下线的不行
         healthCount={staleItems.length}
         blockedCount={blockedCount}
@@ -263,7 +263,7 @@ export default async function PaperDetailPage({ params }) {
 
       {isOwner && !canDelete && (
         <p className="text-xs text-muted-foreground">
-          {attemptCount > 0
+          {!isTrial && attemptCount > 0
             ? `已有 ${attemptCount} 场考试记录，不能删除（学生还要在成绩单里看它）。`
             : hasWaitingApproval
               ? "有审核中的改版任务，不能删除整份试卷；请先在改版横幅里撤回。"

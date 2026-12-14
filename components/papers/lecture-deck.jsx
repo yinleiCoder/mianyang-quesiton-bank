@@ -61,6 +61,8 @@ export function LectureDeck({
   classId = null,
   requestedClassId = null,
   classes = [],
+  schools = [],
+  allowedScopes,
 }) {
   // 严格按题号顺序：快照里的 items 顺序不等于卷面序号时，"下一题"会跳着走
   const ordered = useMemo(
@@ -194,6 +196,8 @@ export function LectureDeck({
             classId={classId ?? requestedClassId}
             activeClassId={classId}
             classes={classes}
+            schools={schools}
+            allowedScopes={allowedScopes}
             extraQuery={{ i: index > 0 ? index : null, reveal: reveal ? "1" : null }}
           />
         </div>

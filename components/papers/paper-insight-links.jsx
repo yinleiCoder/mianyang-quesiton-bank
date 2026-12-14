@@ -20,9 +20,9 @@ export function PaperInsightLinks({ paperId, published, kind = "formal", canLect
       >
         <TrophyIcon className="size-4" /> 成绩排行
       </Button>
-      {/* 试考卷按 0163 口径不进「试题分析」页；它的逐题统计只在讲评模式里用（0172），
-          这里仍不给入口，避免两套页面口径混在一起 */}
-      {kind !== "trial" && (
+      {/* 试考卷：0172 已让 paper_question_stats 支持试考统计；0173 起教师可查看任意试卷的本校
+          作答，因此对教师及以上开放入口，学生仍不显示试考卷的试题分析入口。 */}
+      {(kind !== "trial" || canLecture) && (
         <Button
           variant="outline"
           nativeButton={false}

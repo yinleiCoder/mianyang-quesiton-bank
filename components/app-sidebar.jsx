@@ -92,31 +92,11 @@ function useNavItems(
   //   软件架构讲解 —— 只读展示页，不做角色分叉
   const main = [
     { title: "工作台", url: "/dashboard", icon: LayoutDashboardIcon },
-    // 学情洞察：学生看自己的（/insights），教师类看班级与学生（/insights/students）。
-    // **两者按身份互斥**——NavRow 是前缀匹配，/insights 会命中 /insights/students，
-    // 同屏出现两个入口时就会一起高亮（见计划阶段 6 的说明）。
+    // 学情洞察（学生看自己的 /insights）：留在「导航」；教师类的「学生学情洞察」
+    // 2026-12-14 挪到了「我的工作」。两者按身份互斥——NavRow 是前缀匹配，
+    // /insights 会命中 /insights/students，同屏出现两个入口时就会一起高亮。
     ...(isStudent
       ? [{ title: "我的学情洞察", url: "/insights", icon: LineChartIcon }]
-      : isTeacher || isSchoolAdmin || isAdmin
-        ? [{ title: "学生学情洞察", url: "/insights/students", icon: UsersRoundIcon }]
-        : []),
-    // 题目反馈（学生纠错）的处理入口。
-    // **不能塞进 isTeacher 判断** —— 学校管理员未必是教师身份，
-    // 但作者离职后正是他们兜底处理，漏掉就等于那条链路没人管。
-    ...(isTeacher || isSchoolAdmin || isAdmin
-      ? [
-          {
-            title: "题目反馈",
-            url: "/questions/reports",
-            icon: FlagIcon,
-            badge: openReports,
-          },
-        ]
-      : []),
-    // 各校老师（2026-12-11）：市→学校级联的教师名录，方便跨校联系。
-    // 学生不可见（学生端不需要教师联系方式）；教师/学校管理员/系统管理员可见。
-    ...(isTeacher || isSchoolAdmin || isAdmin
-      ? [{ title: "各校老师", url: "/teachers", icon: UsersIcon }]
       : []),
     { title: "题库", url: "/bank", icon: LibraryBigIcon },
     // 组卷库对所有登录用户可见（与题库同口径：已入库试卷全市共享，学生也能看）。
@@ -135,11 +115,6 @@ function useNavItems(
       external: true,
       tooltip: "白板（Excalidraw，新标签页打开）",
     },
-    // 学生名册：2026-11-05 起管理台角色（管理员/学校管理员）的那一份挪进了「管理台」分组；
-    // 普通教师没有管理台，这里保留「我的学生」，否则他就失去了看本专业学生的入口。
-    ...(isTeacher && !isAdmin && !isSchoolAdmin
-      ? [{ title: "我的学生", url: "/students", icon: GraduationCapIcon }]
-      : []),
   ];
 
   // AI 与科技教育：排在「管理台」上方（2026-11-05 用户定的分组）。
@@ -172,6 +147,33 @@ function useNavItems(
 
   // 我的工作：排在「管理台」下方（2026-11-05 用户定的分组）。
   const work = [
+    // 学情洞察（教师类看班级与学生）：2026-12-14 从「导航」挪进「我的工作」。
+    ...(isTeacher || isSchoolAdmin || isAdmin
+      ? [{ title: "学生学情洞察", url: "/insights/students", icon: UsersRoundIcon }]
+      : []),
+    // 题目反馈（学生纠错）的处理入口（2026-12-14 从「导航」挪进「我的工作」）。
+    // **不能塞进 isTeacher 判断** —— 学校管理员未必是教师身份，
+    // 但作者离职后正是他们兜底处理，漏掉就等于那条链路没人管。
+    ...(isTeacher || isSchoolAdmin || isAdmin
+      ? [
+          {
+            title: "题目反馈",
+            url: "/questions/reports",
+            icon: FlagIcon,
+            badge: openReports,
+          },
+        ]
+      : []),
+    // 各校老师（2026-12-11）：市→学校级联的教师名录，方便跨校联系。
+    // 学生不可见（学生端不需要教师联系方式）；教师/学校管理员/系统管理员可见。
+    ...(isTeacher || isSchoolAdmin || isAdmin
+      ? [{ title: "各校老师", url: "/teachers", icon: UsersIcon }]
+      : []),
+    // 学生名册：管理台角色（管理员/学校管理员）的那一份在「管理台」分组；
+    // 普通教师没有管理台，这里保留「我的学生」，否则他就失去了看本专业学生的入口。
+    ...(isTeacher && !isAdmin && !isSchoolAdmin
+      ? [{ title: "我的学生", url: "/students", icon: GraduationCapIcon }]
+      : []),
     // 「我的题目」为教师专属（学生与待审核教师无出题权限，不显示入口）
     ...(isTeacher
       ? [{ title: "我的题目", url: "/questions", icon: FileTextIcon, badge: openMyQuestions }]

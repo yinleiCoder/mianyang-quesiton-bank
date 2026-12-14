@@ -21,8 +21,9 @@ import {
   loadPaperClassAttemptCounts,
   loadPaperLeaderboard,
   loadPaperQuestionStats,
+  paperClassOptions,
 } from "@/lib/analytics"
-import { loadMyClassOptions } from "@/lib/students"
+import { loadClasses, loadSchools } from "@/lib/reference-data"
 import { LectureDeck } from "@/components/papers/lecture-deck"
 import { AccessDenied } from "@/components/access-denied"
 
@@ -48,6 +49,9 @@ export default async function LecturePaperPage({ params, searchParams }) {
   let scope = SCOPE_KEYS.includes(sp.scope) ? sp.scope : "class"
   // 用户选过的班要一直带在地址里：从「全班」切到「全校/全市」再切回来时还能回到原班
   const requestedClassId = typeof sp.class === "string" && sp.class ? sp.class : null
+  // 0173：非系统管理员的教职工讲评只看本校（全班=本校任意班 / 全校=本校）
+  const allowedScopes = ctx.isAdmin ? SCOPE_KEYS : ["class", "school"]
+  if (!allowedScopes.includes(scope)) scope = "school"
 
   const supabase = await createClient()
   const { data: paper, error: paperError } = await supabase
@@ -65,21 +69,28 @@ export default async function LecturePaperPage({ params, searchParams }) {
     )
   }
 
+  // 班级选项来自公开参考数据（教师=本校任意班，管理员=全部学校），不再按任教专业子树限制。
+  const [allClasses, allSchools] = await Promise.all([loadClasses(), loadSchools()])
+  const options = paperClassOptions({
+    classes: allClasses,
+    schools: allSchools,
+    isAdmin: ctx.isAdmin,
+    schoolId: ctx.profile?.school_id ?? null,
+  })
+  const classes = options.classes
+  const schools = options.schools
+
   // 班级口径要先定一个班（与讲评看板同款）。**一个班都没有时退到全校** ——
   // 系统管理员、市级专家本人不带班，而讲评是投屏给一屋子人看的，
   // 不能因为"你没有班"就整页 500（原先就是这样：scope='class' 且 class_id 为空，
   // 服务端 resolve_paper_scope 抛 22023）。真正用的范围会显示在开场那一行的
   // 范围标签里（LectureDeck 渲染 board.scope.label），不会悄悄换口径。
-  let classes = []
   let classId = null
   if (scope === "class") {
-    const { classes: list } = await loadMyClassOptions(supabase)
-    classes = list ?? []
-    // 从班级学情页点进来时带着 ?class=：只在**我自己名下**的班里认它，
-    // 免得"从 3 班点讲评、投出来讲的是 1 班"。真正的权限在 RPC 里还有一道，这里只决定选哪个班。
+    // 从班级学情页点进来时带着 ?class=：只在本校可选班里认它
     const wanted = classes.find((c) => c.class_id === requestedClassId)
-    // 没有显式指定班时，优先选**本卷有作答的班**（0172）：教师常带多个班，
-    // 而一份卷往往只有其中一个班考过（试考卷尤其如此），固定取第一个班会整页「—」。
+    // 没有显式指定班时，优先选**本卷有作答的班**（0172）：一份卷往往只有其中一个班考过，
+    // 固定取第一个班会整页「—」。
     let fallback = classes[0]?.class_id ?? null
     if (!wanted && classes.length > 1) {
       const { counts } = await loadPaperClassAttemptCounts(supabase, id)
@@ -97,7 +108,12 @@ export default async function LecturePaperPage({ params, searchParams }) {
     loadPaperLeaderboard(supabase, { paperId: id, scope, classId }),
   ])
   if (statsRes.denied || boardRes.denied) {
-    return <AccessDenied title="不能讲评这份卷子" description="试题分析只有教师及以上可看。" />
+    return (
+      <AccessDenied
+        title="不能讲评这份卷子"
+        description="需要教师及以上身份；教师只能查看本校范围的作答（请先在个人资料里绑定学校，并选择本校班级或全校）。"
+      />
+    )
   }
   // needClass 上面已经处理掉了，真漏过来也只是"没有统计"（各题的统计为 null），
   // 不该把整页打成错误页 —— 与讲评看板同一条：error 且非 needClass 才抛
@@ -132,6 +148,8 @@ export default async function LecturePaperPage({ params, searchParams }) {
       classId={classId}
       requestedClassId={requestedClassId}
       classes={classes}
+      schools={schools}
+      allowedScopes={allowedScopes}
     />
   )
 }

@@ -21,6 +21,7 @@ export function PaperActions({
   isTeacher,
   hasInFlight,
   canDelete,
+  attemptCount = 0,
   healthCount,
   // 卷面上不可用的题（未入库的 AI 草稿 / 已下线 / 已删除）：提交按钮先禁用，
   // 避免点了才被服务端拒
@@ -180,10 +181,14 @@ export function PaperActions({
       )}
       {confirming === "delete" && (
         <ConfirmDialog
-          title="删除这份试卷？"
-          // 文案跟着判据走（0091 起是"没人考过 + 没有在审任务"，不再是"只有纯草稿"）。
-          // 说明里点名那两种情况：它们正是会失败的原因，先说清楚比点了再报错强。
-          description="删除后无法恢复。已有人考过、或正在审批中的试卷不能删除。"
+          title={isTrial ? "删除这份试考卷？" : "删除这份试卷？"}
+          description={
+            isTrial
+              ? attemptCount > 0
+                ? `删除这份试考卷会同时删除该卷下全部 ${attemptCount} 场作答与成绩（含进行中的作答），且无法恢复。`
+                : "删除后无法恢复。"
+              : "删除后无法恢复。已有人考过、或正在审批中的试卷不能删除。"
+          }
           confirmText="删除"
           destructive
           busy={busy}

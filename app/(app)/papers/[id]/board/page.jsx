@@ -16,10 +16,12 @@
 // 选项分布 + 标准答案合起来就是答案本身。教师不受此限。
 import { requireUser, getAuthContext } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
-import { loadMyClassOptions } from "@/lib/students"
+import { loadClasses, loadSchools } from "@/lib/reference-data"
 import {
+  SCOPE_KEYS,
   loadPaperLeaderboard,
   loadPaperQuestionStats,
+  paperClassOptions,
   parseAnalyticsFilters,
   percentText,
 } from "@/lib/analytics"
@@ -71,22 +73,51 @@ export default async function PaperBoardPage({ params, searchParams }) {
     )
   }
 
-  // 教师看班级口径要先选班：班级下拉复用 list_my_student_classes（权限口径与 RPC 一致）
   const isStaff = Boolean(ctx.isAdmin || ctx.isSchoolAdmin || ctx.isTeacher)
+  const restrictedStaff = isStaff && !ctx.isAdmin
+  // 0173 起班级选项来自公开参考数据并按身份收口（教师=本校任意班级，管理员=全部学校），
+  // 不再用 list_my_student_classes（那是按任教专业子树筛的，还会带一堆练习聚合）。
   let classes = []
-  if (isStaff && scope === "class") {
-    const { classes: list } = await loadMyClassOptions(supabase)
-    classes = list ?? []
+  let schools = []
+  if (isStaff) {
+    const [allClasses, allSchools] = await Promise.all([loadClasses(), loadSchools()])
+    const opts = paperClassOptions({
+      classes: allClasses,
+      schools: allSchools,
+      isAdmin: ctx.isAdmin,
+      schoolId: ctx.profile?.school_id ?? null,
+    })
+    classes = opts.classes
+    schools = opts.schools
   }
-  const activeClassId = filters.classId || classes[0]?.class_id || null
+  const allowedClassIds = new Set(classes.map((c) => c.class_id))
+  const selectedClassId =
+    filters.classId && allowedClassIds.has(filters.classId) ? filters.classId : null
+  const activeClassId = selectedClassId || classes[0]?.class_id || null
+
+  // 教师看试题分析只允许「全班 / 全校」；URL 带来 city/province 时归一到全校。
+  // 教职工一个可选班都没有时也退到全校，避免拿空 classId 去撞 22023。
+  const statsAllowedScopes = restrictedStaff ? ["class", "school"] : SCOPE_KEYS
+  let effectiveScope = scope
+  if (tab === "questions" && restrictedStaff && !statsAllowedScopes.includes(effectiveScope)) {
+    effectiveScope = "school"
+  }
+  if (isStaff && effectiveScope === "class" && !activeClassId) effectiveScope = "school"
+  // 换班/换校的链接与 RPC 参数：class 档用当前班；其它档保留显式选中的班（用于推导学校）
+  const urlClassId = isStaff
+    ? (selectedClassId ?? (effectiveScope === "class" ? activeClassId : null))
+    : filters.classId
+  const rpcClassId = effectiveScope === "class" ? activeClassId : selectedClassId
 
   const shared = {
     paperId: id,
     tab,
-    scope,
-    classId: filters.classId,
+    scope: effectiveScope,
+    classId: urlClassId,
     classes,
+    schools,
     activeClassId,
+    allowedScopes: tab === "questions" ? statsAllowedScopes : SCOPE_KEYS,
   }
 
   // AI 分析入口（0088 是「卷 + 班」粒度，所以要有选中的班才给；学生不给——那页是教师看的）。
@@ -111,18 +142,18 @@ export default async function PaperBoardPage({ params, searchParams }) {
   if (tab === "questions") {
     const { stats, needClass, denied, error } = await loadPaperQuestionStats(supabase, {
       paperId: id,
-      scope,
-      classId: activeClassId,
+      scope: effectiveScope,
+      classId: rpcClassId,
     })
     // 试题质量诊断是教师/管理员口径；学生即使能看到选项分布，也不显示质量分。
     const quality = isStaff ? await loadPaperQuality(supabase, id) : null
     if (denied) {
       return (
         <AccessDenied
-          title={isStaff ? "不能查看这个班级的分析" : "出分后才能看试题分析"}
+          title={isStaff ? "不能查看这份试题分析" : "出分后才能看试题分析"}
           description={
             isStaff
-              ? "只有本校、且专业覆盖这个班的教师（或管理员）能看。"
+              ? "教师只能查看本校范围的作答（可选择本校任意班级或全校）。"
               : "这份分析包含标准答案与选项分布，你这场卷子判完出分后就能看了。"
           }
         />
@@ -149,7 +180,7 @@ export default async function PaperBoardPage({ params, searchParams }) {
         <AutoRefresh />
         {needClass ? (
           <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">
-            你还看不到任何班级（教师需要学校管理员先分配专业与班级）。先切到「全校」「全市」或「全省」。
+            你的学校还没有可选的班级（请先绑定学校，或联系学校管理员建立班级）。先切到「全校」查看。
           </p>
         ) : (
           <>
@@ -159,7 +190,7 @@ export default async function PaperBoardPage({ params, searchParams }) {
               <AskData
                 paperId={id}
                 paperTitle={info.title || ""}
-                scope={scope}
+                scope={effectiveScope}
                 activeClassId={activeClassId}
                 isStaff={isStaff}
               />
@@ -175,14 +206,14 @@ export default async function PaperBoardPage({ params, searchParams }) {
   // ---------- 成绩排行 ----------
   const { board, needClass, denied, error } = await loadPaperLeaderboard(supabase, {
     paperId: id,
-    scope,
-    classId: activeClassId,
+    scope: effectiveScope,
+    classId: rpcClassId,
   })
   if (denied) {
     return (
       <AccessDenied
         title="不能查看这个班级的榜单"
-        description="只有本校、且专业覆盖这个班的教师（或管理员）能看。"
+        description="只有本校教师（或管理员）能查看本校范围的榜单。"
       />
     )
   }
@@ -212,7 +243,7 @@ export default async function PaperBoardPage({ params, searchParams }) {
 
       {needClass ? (
         <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">
-          你还看不到任何班级（教师需要学校管理员先分配专业与班级）。先切到「全校」或「全市」。
+          你的学校还没有可选的班级（请先绑定学校，或联系学校管理员建立班级）。先切到「全校」「全市」或「全省」。
         </p>
       ) : (
         <>
@@ -222,7 +253,7 @@ export default async function PaperBoardPage({ params, searchParams }) {
             <AskData
               paperId={id}
               paperTitle={paperInfo.title || ""}
-              scope={scope}
+              scope={effectiveScope}
               activeClassId={activeClassId}
               isStaff={isStaff}
             />

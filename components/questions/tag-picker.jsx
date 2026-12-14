@@ -9,7 +9,8 @@
 //
 // subjectNodeId 为空时（题目还没选科目）**不过滤**：那时连"属于哪个学科"都还没定，
 // 按 null 硬筛只会把候选清空，是坏掉而不是隔离。
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { refreshReferenceQuietly } from "@/lib/reference-refresh"
@@ -31,6 +32,33 @@ export function TagPicker({
   const [q, setQ] = useState("")
   const [creating, setCreating] = useState(false)
   const [focused, setFocused] = useState(false)
+  // 下拉渲染到 body（portal）：卡片 Card 自带 overflow-hidden，absolute 定位的下拉
+  // 一旦超出卡片底部就会被裁掉，看起来像被下方区域盖住了。fixed + portal 不受任何
+  // 祖先裁剪/层叠上下文影响。
+  const anchorRef = useRef(null)
+  const [menuRect, setMenuRect] = useState(null)
+
+  function placeMenu() {
+    const rect = anchorRef.current?.getBoundingClientRect()
+    if (!rect) return
+    setMenuRect({ top: rect.bottom + 4, left: rect.left, width: rect.width })
+  }
+
+  useEffect(() => {
+    if (!focused) {
+      setMenuRect(null)
+      return
+    }
+    const update = () => placeMenu()
+    update()
+    window.addEventListener("resize", update)
+    window.addEventListener("scroll", update, true)
+    return () => {
+      window.removeEventListener("resize", update)
+      window.removeEventListener("scroll", update, true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focused])
 
   useEffect(() => {
     let alive = true
@@ -147,80 +175,93 @@ export function TagPicker({
           ))}
         </div>
       )}
-      <div className="relative">
+      <div className="relative" ref={anchorRef}>
         <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           className="pl-8"
           placeholder="搜索或输入新知识点标签，回车添加"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true)
+            placeMenu()
+          }}
           onBlur={() => setTimeout(() => setFocused(false), 150)}
           onKeyDown={onKeyDown}
         />
-        {focused && (
-          <div className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border bg-background p-1 shadow-lg">
-            {all === null || creating ? (
-              <p className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
-                {creating && <Loader2Icon className="size-3.5 animate-spin" />}
-                {creating ? "正在创建…" : "加载中…"}
-              </p>
-            ) : suggestions.length > 0 ? (
-              suggestions.map((t) => {
-                // 有父级才显示路径，且只显示**祖先**那段（自己的名字已经在左边）
-                const ancestors = ancestorPathOf(t.id)
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault()
-                      addExisting(t)
-                    }}
-                    className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-                  >
-                    <span className="truncate">
-                      {ancestors && (
-                        <span className="text-muted-foreground">{ancestors} / </span>
+        {focused &&
+          menuRect &&
+          createPortal(
+            <div
+              style={{ top: menuRect.top, left: menuRect.left, width: menuRect.width }}
+              className="fixed z-50 max-h-56 overflow-y-auto rounded-lg border bg-background p-1 shadow-lg"
+              onMouseDown={(e) => {
+                // 点在菜单空白/滚动条上时别让输入框失焦，否则 150ms 后菜单自己收起
+                if (e.target === e.currentTarget) e.preventDefault()
+              }}
+            >
+              {all === null || creating ? (
+                <p className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
+                  {creating && <Loader2Icon className="size-3.5 animate-spin" />}
+                  {creating ? "正在创建…" : "加载中…"}
+                </p>
+              ) : suggestions.length > 0 ? (
+                suggestions.map((t) => {
+                  // 有父级才显示路径，且只显示**祖先**那段（自己的名字已经在左边）
+                  const ancestors = ancestorPathOf(t.id)
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        addExisting(t)
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+                    >
+                      <span className="truncate">
+                        {ancestors && (
+                          <span className="text-muted-foreground">{ancestors} / </span>
+                        )}
+                        {t.name}
+                      </span>
+                      {q.trim() && (
+                        <span className="shrink-0 text-xs text-muted-foreground">已存在</span>
                       )}
-                      {t.name}
-                    </span>
-                    {q.trim() && (
-                      <span className="shrink-0 text-xs text-muted-foreground">已存在</span>
-                    )}
-                  </button>
-                )
-              })
-            ) : !scoped && s ? (
-              // 没选科目就不给"新建"按钮：摆在面前的按钮点了只会被拒，
-              // 不如直接把顺序说清楚（回车时另有一句 toast，见 createAndAdd）
-              <p className="px-2 py-1.5 text-sm text-muted-foreground">
-                没有找到「{q.trim()}」。先选定所属科目，再来新建知识点标签。
-              </p>
-            ) : s ? (
-              // 无匹配 → 回车/点击新建（名称即输入值，落在本题所属科目下）
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  createAndAdd()
-                }}
-                className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-              >
-                <PlusIcon className="size-3.5" />
-                新建标签「{q.trim()}」
-              </button>
-            ) : (
-              <p className="px-2 py-1.5 text-sm text-muted-foreground">
-                {value.length
-                  ? "已选择全部可选标签"
-                  : scoped
-                    ? "暂无可选标签，输入名称回车即可创建"
-                    : "暂无可选标签。请先选定所属科目，再新建知识点标签。"}
-              </p>
-            )}
-          </div>
-        )}
+                    </button>
+                  )
+                })
+              ) : !scoped && s ? (
+                // 没选科目就不给"新建"按钮：摆在面前的按钮点了只会被拒，
+                // 不如直接把顺序说清楚（回车时另有一句 toast，见 createAndAdd）
+                <p className="px-2 py-1.5 text-sm text-muted-foreground">
+                  没有找到「{q.trim()}」。先选定所属科目，再来新建知识点标签。
+                </p>
+              ) : s ? (
+                // 无匹配 → 回车/点击新建（名称即输入值，落在本题所属科目下）
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    createAndAdd()
+                  }}
+                  className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+                >
+                  <PlusIcon className="size-3.5" />
+                  新建标签「{q.trim()}」
+                </button>
+              ) : (
+                <p className="px-2 py-1.5 text-sm text-muted-foreground">
+                  {value.length
+                    ? "已选择全部可选标签"
+                    : scoped
+                      ? "暂无可选标签，输入名称回车即可创建"
+                      : "暂无可选标签。请先选定所属科目，再新建知识点标签。"}
+                </p>
+              )}
+            </div>,
+            document.body
+          )}
       </div>
       {!scoped && (
         <p className="text-xs text-muted-foreground">
