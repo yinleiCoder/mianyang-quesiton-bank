@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { createClient } from "@/lib/supabase/client"
-import { translateAuthError } from "@/lib/auth-errors"
+import { registerWithPassword } from "@/lib/actions/auth"
 import { toAuthIdentifier, normalizePhone, formatPhone } from "@/lib/phone"
+import { TurnstileWidget } from "@/components/auth/turnstile-widget"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -33,6 +33,15 @@ export function RegisterForm({ schools, classes = [] }) {
   const [pending, startTransition] = useTransition()
   const [done, setDone] = useState(false) // 已提交，等待跳转
   const [doneLabel, setDoneLabel] = useState("") // 提交后回显的账号（手机号或邮箱）
+  // Turnstile：拿到 token 才能提交；控件加载失败/超时则放行（可用性优先，见 lib/turnstile.js）
+  const configured = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY)
+  const [widgetStatus, setWidgetStatus] = useState(configured ? "loading" : "disabled")
+  const [captchaToken, setCaptchaToken] = useState("")
+  const widgetRef = useRef(null)
+  const captchaSatisfied =
+    widgetStatus === "disabled" ||
+    widgetStatus === "error" ||
+    (widgetStatus === "ready" && Boolean(captchaToken))
 
   // 班级按所选学校筛。学生端**只选班级**：专业大类与专业由班级带出（服务端 handle_new_user），
   // 不再让学生手输 —— 线上曾经出现过同一个班被写成八种名字的情况，就是这么来的。
@@ -65,39 +74,35 @@ export function RegisterForm({ schools, classes = [] }) {
     }
 
     startTransition(async () => {
-      const supabase = createClient()
-      const { data, error } = await supabase.auth.signUp({
-        // 手机号账号在这里存成合成邮箱（换算与理由见 lib/phone.js）。
-        // phone 同时随元数据下发，供 handle_new_user 落进 profiles.phone（0064）。
-        email,
-        password,
-        options: {
-          // identity=teacher → 服务端置「教师待审核」，经学校管理员审核后获得出题等教师权限（0025）。
-          // class_id 是 0063 加的新键：命中时服务端由班级派生专业与班级名，并**忽略**旧的
-          // major_category / major / class_name 文本键。旧键名一个都没改，所以服务端仍兼容旧客户端。
-          // 班级可选：学校还没建班时不阻断注册，学生先落「未分班」，由学校管理员事后归班。
-          data: {
-            name: name.trim(),
-            school_id: schoolId || null,
-            identity,
-            class_id: identity === "student" ? classId || null : null,
-            phone: phone || null,
-          },
-          // 验证邮件里的链接默认回登录页
-          emailRedirectTo: `${window.location.origin}/login`,
-        },
-      })
-      if (error) {
-        setError(translateAuthError(error.message))
-        return
-      }
-      // 已关闭邮箱验证时直接带会话返回；否则提示查收邮件
-      if (data.session) {
-        router.push("/dashboard")
-        router.refresh()
-      } else {
+      try {
+        // 服务端先校验 Turnstile，再做 signUp 并写会话 cookie（见 lib/actions/auth.js）
+        const result = await registerWithPassword({
+          name,
+          identity,
+          schoolId,
+          classId,
+          identifier,
+          password,
+          captchaToken,
+        })
+        if (!result.ok) {
+          setError(result.error)
+          return
+        }
+        // 已关闭邮箱验证时直接带会话返回；否则提示查收邮件
+        if (!result.needsConfirm) {
+          router.push("/dashboard")
+          router.refresh()
+          return
+        }
         setDoneLabel(phone ? formatPhone(phone) : email)
         setDone(true)
+      } catch {
+        setError("注册失败，请稍后再试")
+      } finally {
+        // token 单次使用：无论成败都换新的
+        widgetRef.current?.reset()
+        setCaptchaToken("")
       }
     })
   }
@@ -258,6 +263,12 @@ export function RegisterForm({ schools, classes = [] }) {
           onChange={(e) => setConfirm(e.target.value)}
         />
       </div>
+      <TurnstileWidget
+        ref={widgetRef}
+        action="register"
+        onToken={setCaptchaToken}
+        onStatus={setWidgetStatus}
+      />
       {error && (
         <p
           role="alert"
@@ -266,7 +277,7 @@ export function RegisterForm({ schools, classes = [] }) {
           {error}
         </p>
       )}
-      <Button type="submit" disabled={pending} className="w-full">
+      <Button type="submit" disabled={pending || !captchaSatisfied} className="w-full">
         {pending && <Loader2Icon className="size-4 animate-spin" />}
         注册
       </Button>

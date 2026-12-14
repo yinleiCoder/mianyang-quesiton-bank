@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { createClient } from "@/lib/supabase/client"
-import { translateAuthError } from "@/lib/auth-errors"
+import { resetPasswordSelf } from "@/lib/actions/auth"
 import { toAuthIdentifier } from "@/lib/phone"
+import { TurnstileWidget } from "@/components/auth/turnstile-widget"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -35,6 +35,15 @@ export function ResetPasswordForm() {
   const [error, setError] = useState(null)
   const [done, setDone] = useState(false)
   const [pending, startTransition] = useTransition()
+  // Turnstile：拿到 token 才能提交；控件加载失败/超时则放行（可用性优先，见 lib/turnstile.js）
+  const configured = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY)
+  const [widgetStatus, setWidgetStatus] = useState(configured ? "loading" : "disabled")
+  const [captchaToken, setCaptchaToken] = useState("")
+  const widgetRef = useRef(null)
+  const captchaSatisfied =
+    widgetStatus === "disabled" ||
+    widgetStatus === "error" ||
+    (widgetStatus === "ready" && Boolean(captchaToken))
 
   function handleSubmit(e) {
     e.preventDefault()
@@ -65,31 +74,34 @@ export function ResetPasswordForm() {
     }
 
     startTransition(async () => {
-      const supabase = createClient()
-      const { data, error: rpcError } = await supabase.rpc("self_reset_password", {
-        p_identifier: identifier,
-        p_name: name,
-        p_new_password: password,
-      })
-      if (rpcError) {
-        setError(translateAuthError(rpcError.message))
-        return
+      try {
+        // 服务端先校验 Turnstile，再调 self_reset_password（identifier 原样传，归一化在 SQL），
+        // 成功后由服务端用新密码建会话（见 lib/actions/auth.js）
+        const result = await resetPasswordSelf({
+          identifier,
+          name,
+          password,
+          captchaToken,
+        })
+        if (!result.ok) {
+          setError(result.error)
+          return
+        }
+        // 服务端已把该账号的会话与刷新令牌清掉（已签发的 access token 到期前仍有效，
+        // 默认 1 小时——别对用户承诺"立刻下线"）。建会话失败也不阻断：密码已经改好了。
+        if (!result.signedIn) {
+          setDone(true)
+          return
+        }
+        router.replace("/dashboard")
+        router.refresh()
+      } catch {
+        setError("重置失败，请稍后再试")
+      } finally {
+        // token 单次使用：无论成败都换新的
+        widgetRef.current?.reset()
+        setCaptchaToken("")
       }
-      if (!data?.ok) {
-        setError(data?.error ?? "重置失败，请稍后再试")
-        return
-      }
-
-      // 服务端已把该账号的会话与刷新令牌清掉（已签发的 access token 到期前仍有效，
-      // 默认 1 小时——别对用户承诺"立刻下线"）；这里用新密码建一条自己的会话，
-      // 省得学生再输一遍。建不起来（网络抖动等）也不阻断：密码已经改好了，退回登录页即可。
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password })
-      if (signInError) {
-        setDone(true)
-        return
-      }
-      router.replace("/dashboard")
-      router.refresh()
     })
   }
 
@@ -159,6 +171,12 @@ export function ResetPasswordForm() {
           onChange={(e) => setConfirm(e.target.value)}
         />
       </div>
+      <TurnstileWidget
+        ref={widgetRef}
+        action="reset_password"
+        onToken={setCaptchaToken}
+        onStatus={setWidgetStatus}
+      />
       {error && (
         <p
           role="alert"
@@ -167,7 +185,7 @@ export function ResetPasswordForm() {
           {error}
         </p>
       )}
-      <Button type="submit" disabled={pending} className="w-full">
+      <Button type="submit" disabled={pending || !captchaSatisfied} className="w-full">
         {pending && <Loader2Icon className="animate-spin" />}
         重置密码
       </Button>

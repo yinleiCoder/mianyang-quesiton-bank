@@ -874,3 +874,28 @@ AI 智能解析的任务**绑定创建它的老师**，不同老师完全隔离�
 - SQL 冒烟：教师 JWT（`set_config('request.jwt.claims', ...)`）下调用
   `teacher_student_alerts` / `paper_blueprint`；原子成卷在 `begin; ... rollback;`
   里验证，别在线上留测试卷。
+
+## Cloudflare Turnstile（2026-12-14）
+
+网站的登录 / 注册 / 忘记密码三个公开表单接入 Turnstile，**只在网站侧校验**：
+三个表单的提交改走 `lib/actions/auth.js` 的 Server Action，服务端先由
+`lib/turnstile.js` 的 `verifyTurnstileToken` 调 Cloudflare siteverify，通过后才调 Supabase
+（会话 cookie 由 `lib/supabase/server.js` 的 SSR client 在 action 内写入）。
+
+- **绝对不要开启 Supabase 项目级 CAPTCHA**（Auth → Bot and Abuse Protection）。
+  `GOTRUE_SECURITY_CAPTCHA_ENABLED` 会全局强制 `/token?grant_type=password`、`/signup`、
+  `/recover`、`/otp` 携带 captcha token，而 Flutter（尤其 Windows 桌面）无法提供 →
+  整个客户端登录全挂。anon key 本就公开，绕开网站直连 Supabase 的旁路依然存在；
+  本站侧校验挡的是「操作本站 UI 的脚本」。
+- 环境变量：`NEXT_PUBLIC_TURNSTILE_SITE_KEY`（公开）与 `TURNSTILE_SECRET`（仅服务端）。
+  **两个都配置才启用**，缺任何一个即整体关闭 —— 这是灰度与紧急回滚开关。
+  `TURNSTILE_HOSTNAMES` 可选，默认 `myquiz.cn`；生产值不得含 localhost。
+- 可用性口径（2026-12-14 用户选定）：控件加载失败/超时 → 允许无 token 提交；
+  siteverify 网络故障 → 放行并告警；**token 存在但校验失败 → 拒绝**。
+  因此「故意省略 token」可以绕过——这是可用性优先的取舍，不要擅自改成一律拒绝。
+- 本地开发用 Cloudflare 测试 key（sitekey `1x00000000000000000000AA` / secret
+  `1x0000000000000000000000000000000AA`）。测试响应恒为 `example.com` 且不带 action，
+  `lib/turnstile.js` 遇到测试 secret 会跳过 action/hostname 比对。
+- 上线顺序：**先部署代码（env 未配置 → 行为零变化）→ 再配 env → 重新部署**。
+  `NEXT_PUBLIC_*` 是构建期内联，改它必须重新构建。
+- 自检：`npm run test:turnstile`。

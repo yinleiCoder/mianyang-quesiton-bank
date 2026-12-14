@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { createClient } from "@/lib/supabase/client"
-import { translateAuthError } from "@/lib/auth-errors"
+import { loginWithPassword } from "@/lib/actions/auth"
 import { toAuthIdentifier } from "@/lib/phone"
+import { TurnstileWidget } from "@/components/auth/turnstile-widget"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -20,6 +20,15 @@ export function LoginForm({ next }) {
   const [password, setPassword] = useState("")
   const [error, setError] = useState(null)
   const [pending, startTransition] = useTransition()
+  // Turnstile：拿到 token 才能提交；控件加载失败/超时则放行（可用性优先，见 lib/turnstile.js）
+  const configured = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY)
+  const [widgetStatus, setWidgetStatus] = useState(configured ? "loading" : "disabled")
+  const [captchaToken, setCaptchaToken] = useState("")
+  const widgetRef = useRef(null)
+  const captchaSatisfied =
+    widgetStatus === "disabled" ||
+    widgetStatus === "error" ||
+    (widgetStatus === "ready" && Boolean(captchaToken))
 
   function handleSubmit(e) {
     e.preventDefault()
@@ -35,16 +44,22 @@ export function LoginForm({ next }) {
     }
 
     startTransition(async () => {
-      const supabase = createClient()
-      // 手机号账号在 auth.users 里存的是合成邮箱（见 lib/phone.js 顶部说明），
-      // 所以两条路最终都走 email 参数。
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
-      if (error) {
-        setError(translateAuthError(error.message))
-        return
+      try {
+        // 服务端先校验 Turnstile，通过后才调 Supabase 并写会话 cookie（见 lib/actions/auth.js）
+        const result = await loginWithPassword({ identifier, password, captchaToken })
+        if (!result.ok) {
+          setError(result.error)
+          return
+        }
+        router.push(next)
+        router.refresh()
+      } catch {
+        setError("登录失败，请稍后再试")
+      } finally {
+        // token 单次使用：无论成败都换新的
+        widgetRef.current?.reset()
+        setCaptchaToken("")
       }
-      router.push(next)
-      router.refresh()
     })
   }
 
@@ -76,6 +91,12 @@ export function LoginForm({ next }) {
           onChange={(e) => setPassword(e.target.value)}
         />
       </div>
+      <TurnstileWidget
+        ref={widgetRef}
+        action="login"
+        onToken={setCaptchaToken}
+        onStatus={setWidgetStatus}
+      />
       {error && (
         <p
           role="alert"
@@ -84,7 +105,7 @@ export function LoginForm({ next }) {
           {error}
         </p>
       )}
-      <Button type="submit" disabled={pending} className="w-full">
+      <Button type="submit" disabled={pending || !captchaSatisfied} className="w-full">
         {pending && <Loader2Icon className="animate-spin" />}
         登录
       </Button>

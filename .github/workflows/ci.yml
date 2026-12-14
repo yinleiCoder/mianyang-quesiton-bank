@@ -37,6 +37,7 @@ jobs:
           npm run test:retry
           npm run test:ai-report
           npm run test:phone
+          npm run test:turnstile
 
       - name: 生产构建
         run: npm run build

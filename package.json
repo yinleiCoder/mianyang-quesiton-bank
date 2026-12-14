@@ -12,6 +12,7 @@
     "test:retry": "node --import ./scripts/alias-loader.mjs scripts/test-supabase-retry.mjs",
     "test:ai-report": "node scripts/test-ai-report.mjs",
     "test:phone": "node scripts/test-phone.mjs",
+    "test:turnstile": "node scripts/test-turnstile.mjs",
     "test:paper-ai": "node --import ./scripts/alias-loader.mjs scripts/test-paper-optimizer.mjs",
     "test:paper-intent": "node --import ./scripts/alias-loader.mjs scripts/test-paper-intent.mjs",
     "test:tag-suggest": "node --import ./scripts/alias-loader.mjs scripts/test-tag-suggest.mjs",
