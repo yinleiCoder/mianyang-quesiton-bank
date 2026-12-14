@@ -2,16 +2,20 @@
 
 // 讲评模式（投屏用）：一题一屏，键盘翻页。
 //
-// 四个刻意的设计：
+// 五个刻意的设计：
 //   1. **URL 即光标**（`?i=7&reveal=1`）：刷新、投屏断线重连、把「第 12 题」的链接发给同事
 //      都成立。但**不用 router.replace** —— 那会触发一次 RSC 请求，按一下右键就打一次库；
 //      这里用 history.replaceState 只改地址栏。代价：刷新后 useSearchParams 是旧值，
 //      所以初值只在挂载时从服务端 props 取一次。
+//      范围（`scope` / `class`）也住在 URL 里：翻页只增删 `i` / `reveal`，
+//      **不能整体重写查询串**，否则翻一页就把老师选的范围抹掉、刷新后退回默认班。
 //   2. **答案默认不露出**（reveal=false）：投影时先让学生自己想，按 `a` 才亮出来。
 //   3. **按题号顺序讲**：服务端快照里 items 的顺序不保证等于卷面序号，这里排一次序再上屏；
 //      左右键、答题卡、`?i=` 全部指向排好序的位置，三者不会各说各话。
 //   4. **答题卡侧栏**按正确率上色：错的人越多越红，对的人越多越绿，深浅表示程度。
 //      它是「一眼看出哪题要重点讲」的工具，不是第二套统计数据——数字仍在右侧统计栏。
+//   5. **范围跟着讲**：顶栏复用试题分析的 ScopeTabs（全班/全校/全市/全省 + 班级）。
+//      Link 是客户端软导航，切换范围不会退出浏览器全屏；当前屏号与答案显隐随 URL 带过去。
 //
 // 主题用全站的 shadcn 变量（浅色）。**不要**再套 `dark`：教师是在教室投影，
 // 旧版的深色舞台在亮环境里反而看不清，且与全站其余页面不是一套观感（2026-10-27 改）。
@@ -20,6 +24,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { QuestionView } from "@/components/questions/question-view"
+import { ScopeTabs } from "@/components/analytics/scope-tabs"
 import { qtypeLabel } from "@/lib/question-model"
 import { percentText } from "@/lib/analytics"
 import { isHighError } from "@/lib/accuracy"
@@ -46,7 +51,17 @@ function rateStyle(rate, graded) {
   return { backgroundColor: `hsl(${hue} 68% ${light}%)`, color: "#fff" }
 }
 
-export function LectureDeck({ paper, slides, board, initialIndex, initialReveal }) {
+export function LectureDeck({
+  paper,
+  slides,
+  board,
+  initialIndex,
+  initialReveal,
+  scope = "class",
+  classId = null,
+  requestedClassId = null,
+  classes = [],
+}) {
   // 严格按题号顺序：快照里的 items 顺序不等于卷面序号时，"下一题"会跳着走
   const ordered = useMemo(
     () => [...slides].sort((a, b) => Number(a.seq) - Number(b.seq)),
@@ -59,10 +74,14 @@ export function LectureDeck({ paper, slides, board, initialIndex, initialReveal 
   const mainRef = useRef(null)
   const railRef = useRef(null)
 
-  // 只改地址栏，不打服务端（见文件头第 1 条）
+  // 只改地址栏，不打服务端（见文件头第 1 条）。
+  // **从现有查询串出发**：scope / class 是范围切换器写进来的，若每次从空白重建，
+  // 翻一页就把范围抹掉了，刷新后会退回默认班（线上表现为"讲评永远停在 1 班"）。
   const syncUrl = useCallback((i, r) => {
-    const qs = new URLSearchParams({ i: String(i) })
+    const qs = new URLSearchParams(window.location.search)
+    qs.set("i", String(i))
     if (r) qs.set("reveal", "1")
+    else qs.delete("reveal")
     window.history.replaceState(null, "", `${window.location.pathname}?${qs}`)
   }, [])
 
@@ -164,6 +183,19 @@ export function LectureDeck({ paper, slides, board, initialIndex, initialReveal 
           >
             整卷速览 ↗
           </a>
+        </div>
+        {/* 范围切换与试题分析同一套（ScopeTabs）：投屏中途也能换班 / 换全校全市。
+            Link 是客户端软导航，不会退出浏览器全屏；当前屏号与答案显隐随 URL 带过去。 */}
+        <div className="w-full border-t pt-2">
+          <ScopeTabs
+            paperId={paper.id}
+            baseHref={`/lecture/paper/${paper.id}`}
+            scope={scope}
+            classId={classId ?? requestedClassId}
+            activeClassId={classId}
+            classes={classes}
+            extraQuery={{ i: index > 0 ? index : null, reveal: reveal ? "1" : null }}
+          />
         </div>
       </header>
 

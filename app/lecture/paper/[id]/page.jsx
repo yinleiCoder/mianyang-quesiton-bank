@@ -14,7 +14,7 @@
 import { requireUser, getAuthContext } from "@/lib/auth"
 import { createClient } from "@/lib/supabase/server"
 import { loadPaperVersion } from "@/lib/paper-workbench"
-import { loadPaperLeaderboard, loadPaperQuestionStats } from "@/lib/analytics"
+import { SCOPE_KEYS, loadPaperLeaderboard, loadPaperQuestionStats } from "@/lib/analytics"
 import { loadMyClassOptions } from "@/lib/students"
 import { LectureDeck } from "@/components/papers/lecture-deck"
 import { AccessDenied } from "@/components/access-denied"
@@ -37,7 +37,10 @@ export default async function LecturePaperPage({ params, searchParams }) {
   const sp = (await searchParams) ?? {}
   const initialIndex = Number.parseInt(sp.i ?? "0", 10)
   const initialReveal = sp.reveal === "1"
-  let scope = ["class", "school", "city", "province"].includes(sp.scope) ? sp.scope : "class"
+  // 范围键表与试题分析同源（lib/analytics.js 的 SCOPE_KEYS），别在这里另写一份白名单
+  let scope = SCOPE_KEYS.includes(sp.scope) ? sp.scope : "class"
+  // 用户选过的班要一直带在地址里：从「全班」切到「全校/全市」再切回来时还能回到原班
+  const requestedClassId = typeof sp.class === "string" && sp.class ? sp.class : null
 
   const supabase = await createClient()
   const { data: paper, error: paperError } = await supabase
@@ -60,13 +63,15 @@ export default async function LecturePaperPage({ params, searchParams }) {
   // 不能因为"你没有班"就整页 500（原先就是这样：scope='class' 且 class_id 为空，
   // 服务端 resolve_paper_scope 抛 22023）。真正用的范围会显示在开场那一行的
   // 范围标签里（LectureDeck 渲染 board.scope.label），不会悄悄换口径。
+  let classes = []
   let classId = null
   if (scope === "class") {
-    const { classes } = await loadMyClassOptions(supabase)
+    const { classes: list } = await loadMyClassOptions(supabase)
+    classes = list ?? []
     // 从班级学情页点进来时带着 ?class=：只在**我自己名下**的班里认它（认不出就退回第一个班），
     // 免得"从 3 班点讲评、投出来讲的是 1 班"。真正的权限在 RPC 里还有一道，这里只决定选哪个班。
-    const wanted = (classes ?? []).find((c) => c.class_id === sp.class)
-    classId = wanted?.class_id ?? classes?.[0]?.class_id ?? null
+    const wanted = classes.find((c) => c.class_id === requestedClassId)
+    classId = wanted?.class_id ?? classes[0]?.class_id ?? null
     if (!classId) scope = "school"
   }
 
@@ -97,7 +102,8 @@ export default async function LecturePaperPage({ params, searchParams }) {
   return (
     <LectureDeck
       paper={{
-        id: snapshot.id ?? id,
+        // 范围切换链接要用**试卷 id**（不是版本 id）；快照里叫 paper_id
+        id: snapshot.paper_id ?? id,
         versionId: paper.current_published_version_id,
         title: snapshot.title ?? "试卷",
         fullScore: Number(snapshot.total_score) || 0,
@@ -106,6 +112,10 @@ export default async function LecturePaperPage({ params, searchParams }) {
       board={boardRes.board}
       initialIndex={Number.isFinite(initialIndex) ? initialIndex : 0}
       initialReveal={initialReveal}
+      scope={scope}
+      classId={classId}
+      requestedClassId={requestedClassId}
+      classes={classes}
     />
   )
 }
