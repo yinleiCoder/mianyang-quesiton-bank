@@ -5,8 +5,10 @@ import {
   DEFAULT_CLASS_DAYS,
   DEFAULT_STUDENT_DAYS,
   INSIGHT_DAY_OPTIONS,
+  filterInsightClasses,
   insightQueryString,
   parseInsightFilters,
+  resolveInsightClassScope,
 } from "@/lib/insights"
 
 let passed = 0
@@ -84,6 +86,96 @@ ok("查询串 → 解析往返一致（下钻链接保筛选）", () => {
   const qs = insightQueryString(source)
   const sp = Object.fromEntries(new URLSearchParams(qs))
   assert.deepEqual(parseInsightFilters(sp), source)
+})
+
+const CLASSES = [
+  { id: "c1", name: "1班何亚章", schoolId: "s1", cityId: "city1" },
+  { id: "c2", name: "2班吴昊", schoolId: "s1", cityId: "city1" },
+  { id: "c3", name: "3班陶建", schoolId: "s2", cityId: "city2" },
+]
+
+ok("filterInsightClasses：空筛选保留全部班级", () => {
+  assert.deepEqual(
+    filterInsightClasses(CLASSES, {}).map((c) => c.id),
+    ["c1", "c2", "c3"]
+  )
+})
+
+ok("filterInsightClasses：按市过滤用班级的 cityId，不是 schoolId", () => {
+  assert.deepEqual(
+    filterInsightClasses(CLASSES, { cityId: "city1" }).map((c) => c.id),
+    ["c1", "c2"]
+  )
+})
+
+ok("filterInsightClasses：市 + 空学校 = 该市全部学校；指定学校只留该校", () => {
+  assert.deepEqual(
+    filterInsightClasses(CLASSES, { cityId: "city1", schoolId: "" }).map((c) => c.id),
+    ["c1", "c2"]
+  )
+  assert.deepEqual(
+    filterInsightClasses(CLASSES, { cityId: "city1", schoolId: "s2" }),
+    []
+  )
+  assert.deepEqual(
+    filterInsightClasses(CLASSES, { schoolId: "s2" }).map((c) => c.id),
+    ["c3"]
+  )
+})
+
+ok("resolveInsightClassScope：空筛选取第一个班，市/学校保持空（全部）", () => {
+  assert.deepEqual(resolveInsightClassScope(CLASSES, {}), {
+    classId: "c1",
+    cityId: "",
+    schoolId: "",
+  })
+})
+
+ok("resolveInsightClassScope：指定市时保留范围内的 class，否则落回第一个", () => {
+  assert.deepEqual(resolveInsightClassScope(CLASSES, { cityId: "city1", classId: "c2" }), {
+    classId: "c2",
+    cityId: "city1",
+    schoolId: "",
+  })
+  assert.deepEqual(resolveInsightClassScope(CLASSES, { cityId: "city1", classId: "c3" }), {
+    classId: "c1",
+    cityId: "city1",
+    schoolId: "",
+  })
+})
+
+ok("resolveInsightClassScope：市 + 空学校（全部学校）不被改写回具体学校", () => {
+  assert.deepEqual(
+    resolveInsightClassScope(CLASSES, { cityId: "city1", schoolId: "" }),
+    { classId: "c1", cityId: "city1", schoolId: "" }
+  )
+})
+
+ok("resolveInsightClassScope：指定学校只留该校；只给学校时回填市", () => {
+  assert.deepEqual(resolveInsightClassScope(CLASSES, { schoolId: "s2" }), {
+    classId: "c3",
+    cityId: "city2",
+    schoolId: "s2",
+  })
+  assert.deepEqual(
+    resolveInsightClassScope(CLASSES, { cityId: "city2", schoolId: "s2", classId: "c3" }),
+    { classId: "c3", cityId: "city2", schoolId: "s2" }
+  )
+})
+
+ok("resolveInsightClassScope：范围为空时退回全部可见班级并清空筛选", () => {
+  assert.deepEqual(
+    resolveInsightClassScope(CLASSES, { cityId: "city1", schoolId: "s2" }),
+    { classId: "c1", cityId: "", schoolId: "" }
+  )
+})
+
+ok("resolveInsightClassScope：没有班级时 classId 为空串", () => {
+  assert.deepEqual(resolveInsightClassScope([], { cityId: "city1" }), {
+    classId: "",
+    cityId: "city1",
+    schoolId: "",
+  })
 })
 
 console.log(`\n${passed} 条通过`)

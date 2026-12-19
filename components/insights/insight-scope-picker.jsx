@@ -10,7 +10,11 @@
 // TreePicker 正是 bank-filters 的同一用法，口径一致。
 import { useMemo, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
-import { INSIGHT_DAY_OPTIONS, insightQueryString } from "@/lib/insights"
+import {
+  INSIGHT_DAY_OPTIONS,
+  filterInsightClasses,
+  insightQueryString,
+} from "@/lib/insights"
 import { nodePathOf } from "@/lib/subject-nodes"
 import { tagOptionLabel, tagOptionsInScope, tagsInScope } from "@/lib/tag-tree"
 import { TreePicker } from "@/components/admin/tree-picker"
@@ -51,13 +55,9 @@ export function InsightScopePicker({
     const ids = new Set(schoolsWithClasses.map((s) => s.city_id).filter(Boolean))
     return (cities ?? []).filter((c) => ids.has(c.id))
   }, [cities, schoolsWithClasses])
+  // 市过滤必须比班级上的 cityId（由学校推导），不能拿 schoolId 比 cityId
   const visibleClasses = useMemo(
-    () =>
-      (classes ?? []).filter(
-        (c) =>
-          (!current.cityId || c.schoolId === current.cityId) &&
-          (!current.schoolId || c.schoolId === current.schoolId)
-      ),
+    () => filterInsightClasses(classes, current),
     [classes, current.cityId, current.schoolId]
   )
 
@@ -87,11 +87,14 @@ export function InsightScopePicker({
             schools={schoolsWithClasses}
             value={{ cityId: current.cityId, schoolId: current.schoolId }}
             onChange={(next) => {
-              // 换市后如果没选学校，自动落该市第一所（班级是这一页的主轴，不能悬空）
+              // 换市后如果没选学校，自动落该市第一所（班级是这一页的主轴，不能悬空）；
+              // 主动选「全部学校 / 全部市」时保留空值，不能再兜底第一所（否则像没反应）。
+              const cityChanged = next.cityId !== current.cityId
               const nextSchool =
                 next.schoolId ||
-                schoolsWithClasses.find((s) => s.city_id === next.cityId)?.id ||
-                ""
+                (cityChanged && next.cityId
+                  ? (schoolsWithClasses.find((s) => s.city_id === next.cityId)?.id ?? "")
+                  : "")
               go({ cityId: next.cityId, schoolId: nextSchool, classId: "" })
             }}
             allCityLabel="全部市"

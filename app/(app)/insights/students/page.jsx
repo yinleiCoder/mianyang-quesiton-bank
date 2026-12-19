@@ -16,6 +16,7 @@ import {
   loadClassBktInsight,
   loadTagOptions,
   parseInsightFilters,
+  resolveInsightClassScope,
 } from "@/lib/insights"
 import { tagsInScope } from "@/lib/tag-tree"
 import { AccessDenied } from "@/components/access-denied"
@@ -52,35 +53,16 @@ export default async function StudentsInsightsPage({ searchParams }) {
   if (classRes.error) throw classRes.error
 
   // 字段名以 RPC 的返回列为准：class_id / class_name（不是 id / name）
+  const schoolCity = new Map((allSchools ?? []).map((s) => [s.id, s.city_id]))
   const classes = (classRes.classes ?? []).map((c) => ({
     id: c.class_id,
     name: c.class_name,
     schoolId: c.school_id, // 市→学校→班级级联的中间层
+    cityId: schoolCity.get(c.school_id) ?? "", // 市过滤用它，不能拿 schoolId 比 cityId
   }))
-  const schoolCity = new Map((allSchools ?? []).map((s) => [s.id, s.city_id]))
 
-  // 市/学校默认值：URL 优先；缺省时从当前班级反推（班级是这一页的主轴）。
-  let cityId = filters.cityId
-  let schoolId = filters.schoolId
-  const filteredClass = classes.find((c) => c.id === filters.classId)
-  if (!schoolId && filteredClass) schoolId = filteredClass.schoolId
-  if (!cityId && schoolId) cityId = schoolCity.get(schoolId) ?? ""
-
-  const pool = classes.filter(
-    (c) =>
-      (!cityId || schoolCity.get(c.schoolId) === cityId) &&
-      (!schoolId || c.schoolId === schoolId)
-  )
-  const classId = pool.some((c) => c.id === filters.classId)
-    ? filters.classId
-    : (pool[0]?.id ?? "")
-  if (classId) {
-    const current = classes.find((c) => c.id === classId)
-    if (current) {
-      schoolId = current.schoolId
-      cityId = schoolCity.get(current.schoolId) ?? cityId
-    }
-  }
+  // 市/学校是范围筛选（URL 缺省 = 全部，不从班级反推）；班级在范围内取 URL 值或第一个班。
+  const { classId, cityId, schoolId } = resolveInsightClassScope(classes, filters)
 
   const tags = tagRes.data ?? []
   const scopedTags = tagsInScope(tags, filters.nodeId, nodes)
