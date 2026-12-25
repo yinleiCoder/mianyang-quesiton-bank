@@ -9,8 +9,8 @@
 //   node scripts/android-screenshot.mjs --dump              # 打印 UI 树里的文字与坐标
 //
 // 截图同时产出两份：
-//   docs/android软件效果图/<name>.jpg       1200×2670（与既有素材同尺寸）
-//   public/showcase/promo/android/<slug>.jpg 600×1335（传 --slug）
+//   docs/产品效果图/android软件效果图/<name>.jpg   1200×2670（与既有素材同尺寸）
+//   public/showcase/promo/android/<slug>.jpg      600×1335（传 --slug）
 import fs from "node:fs"
 import path from "node:path"
 import { execFileSync } from "node:child_process"
@@ -109,7 +109,7 @@ if (args.shot) {
     maxBuffer: 64 * 1024 * 1024,
   })
   const meta = await sharp(png).metadata()
-  const docFile = path.join("docs/android软件效果图", `${args.shot}.jpg`)
+  const docFile = path.join("docs/产品效果图/android软件效果图", `${args.shot}.jpg`)
   await sharp(png).resize(1200, 2670, { fit: "cover", position: "top" }).jpeg({ quality: 90 }).toFile(docFile)
   console.log(`已保存 ${docFile}（源 ${meta.width}x${meta.height}）`)
   if (args.slug) {
